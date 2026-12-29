@@ -2,7 +2,7 @@
 
 **Open-source alternative to OpenAI Skydive for Mac.** Say it or type it, and your Mac does it. A small, private voice agent for computer use: offline with Ollama or LM Studio, or with your own key.
 
-[![Film of HandsFlight, a voice agent for the Mac: it builds a 3D lighthouse in Blender from one sentence, adds trees and a house, then fills in a form and asks before it sends.](docs/pictures/handsflight-demo.webp)](docs/pictures/handsflight-demo.mp4)
+![Film of HandsFlight, a voice agent for the Mac: it builds a 3D lighthouse in Blender from one sentence, adds trees and a house, then fills in a form and asks before it sends.](docs/pictures/handsflight-demo.webp)
 
 <sub>A real recording on a Mac, cut and sped up in parts. The lighthouse took 10 seconds, the trees and the house 10 more, each for less than a tenth of a cent (DeepSeek V4.1 Flash through OpenRouter). The requests are typed here.</sub>
 
