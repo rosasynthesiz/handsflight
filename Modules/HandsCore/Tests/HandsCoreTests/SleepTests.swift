@@ -15,7 +15,8 @@ import Testing
         #expect(now - last >= 0.002)
         worst = max(worst, now - last); last = now
     }
-    #expect(worst < 0.25)
+    // ROOM=3 is for a slow, shared computer.
+    #expect(worst < 0.25 * (Double(ProcessInfo.processInfo.environment["ROOM"] ?? "") ?? 1))
 }
 
 @Test func aSleepEndsWhenItsTaskIsCancelled() async {

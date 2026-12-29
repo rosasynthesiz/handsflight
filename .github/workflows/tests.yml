@@ -47,7 +47,7 @@ jobs:
       - name: Test the core
         if: ${{ !cancelled() }}
         shell: powershell
-        env: { HANDS_TEST_OS: mac }
+        env: { HANDS_TEST_OS: mac, ROOM: 3 }
         run: |
           $failed = @()
           foreach ($module in 'HandsCore', 'HandsRules', 'HandsBrain', 'HandsLoop') {

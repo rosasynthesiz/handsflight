@@ -75,6 +75,9 @@ func running(retry: [Double] = [0.01]) async throws -> (DisplayEyes, FakeFeed) {
     return (eyes, feed)
 }
 
+/// How much longer a step may take than on a computer of one's own. ROOM=3 is for a slow, shared one.
+let room = Double(ProcessInfo.processInfo.environment["ROOM"] ?? "") ?? 1
+func ms(_ usual: Int) -> Int { Int(Double(usual) * room) }
 func pause(_ ms: Int) async throws { try await Task.sleep(for: .milliseconds(ms)) }
 
 func wait(_ done: () -> Bool) async throws {

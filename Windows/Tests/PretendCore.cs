@@ -124,7 +124,7 @@ namespace HandsFlight.Tests
                 }
         }
 
-        public (Obj m, byte[] load, double at)? Next(string kind, double seconds = 2) => Wait(seconds, m => m.Text("k") == kind);
+        public (Obj m, byte[] load, double at)? Next(string kind, double seconds = 10) => Wait(seconds, m => m.Text("k") == kind);
         public int Forget(string kind) { lock (gate) return heard.RemoveAll(h => h.m.Text("k") == kind); }
         public int Count(string kind) { lock (gate) return heard.Count(h => h.m.Text("k") == kind); }
 

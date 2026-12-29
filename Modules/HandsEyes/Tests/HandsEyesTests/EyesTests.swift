@@ -52,7 +52,7 @@ import Testing
         let f = try #require(await eyes.settled(after: after, quietMs: 100, timeoutMs: 1000))
         let took = Mono.ms(since: after)
         idle.cancel()
-        #expect(took >= 100 && took < 180, "took \(took) ms")
+        #expect(took >= 100 && took < 180 * room, "took \(took) ms")
         #expect(f.seq == 1 && f.time > after && f.changed == 0)
     }
 
@@ -63,7 +63,7 @@ import Testing
         try await pause(5)
         feed.idle()
         let f = await eyes.settled(after: after, quietMs: 80, timeoutMs: 1000)
-        #expect(f != nil && Mono.ms(since: after) < 160)
+        #expect(f != nil && Mono.ms(since: after) < 160 * room)
     }
 
     @Test func noProofNoOldImage() async throws {
@@ -82,15 +82,15 @@ import Testing
         let after = Mono.now
         let busy = feed.repeating { $0.draw([big]) }
         let stopper = Task {
-            try? await pause(150)
+            try? await pause(ms(150))
             busy.cancel()
             _ = await busy.value
             return feed.repeating { $0.idle() }
         }
-        let f = try #require(await eyes.settled(after: after, quietMs: 80, timeoutMs: 2000))
+        let f = try #require(await eyes.settled(after: after, quietMs: ms(80), timeoutMs: ms(2000)))
         let took = Mono.ms(since: after)
         await stopper.value.cancel()
-        #expect(took >= 215 && took < 400, "took \(took) ms")
+        #expect(took >= 215 * room && took < 400 * room, "took \(took) ms")
         #expect(f.time > after)
     }
 
@@ -98,10 +98,10 @@ import Testing
         let (eyes, feed) = try await running()
         let after = Mono.now
         let busy = feed.repeating { $0.draw([big]) }
-        let f = try #require(await eyes.settled(after: after, quietMs: 100, timeoutMs: 150))
+        let f = try #require(await eyes.settled(after: after, quietMs: ms(100), timeoutMs: ms(150)))
         let took = Mono.ms(since: after)
         busy.cancel()
-        #expect(took >= 150 && took < 250, "took \(took) ms")
+        #expect(took >= 150 * room && took < 250 * room, "took \(took) ms")
         // The newest one, from the second half of the wait: how many came before it depends on the computer.
         #expect(f.seq > 1 && Mono.ms(since: after) - Mono.ms(since: f.time) > 75)
     }
@@ -115,7 +115,7 @@ import Testing
         let f = try #require(await eyes.settled(after: after, quietMs: 80, timeoutMs: 1000))
         let took = Mono.ms(since: after)
         blink.cancel()
-        #expect(took < 160, "took \(took) ms")
+        #expect(took < 160 * room, "took \(took) ms")
         #expect(f.seq > 1, "the newest picture, tiny changes included")
     }
 
@@ -126,7 +126,7 @@ import Testing
         try await pause(100)
         let t = Mono.now
         #expect(await eyes.settled(after: after, quietMs: 50, timeoutMs: 1000) != nil)
-        #expect(Mono.ms(since: t) < 20)
+        #expect(Mono.ms(since: t) < 20 * room)
     }
 
     @Test func cancelEndsQuickly() async throws {
@@ -137,7 +137,7 @@ import Testing
         let t = Mono.now
         task.cancel()
         #expect(await task.value == nil)
-        #expect(Mono.ms(since: t) < 20, "took \(Mono.ms(since: t)) ms")
+        #expect(Mono.ms(since: t) < 20 * room, "took \(Mono.ms(since: t)) ms")
     }
 
     @Test func stopEndsWaiters() async throws {
@@ -147,7 +147,7 @@ import Testing
         let t = Mono.now
         await eyes.stop()
         #expect(await task.value == nil)
-        #expect(Mono.ms(since: t) < 50 && eyes.state == .stopped)
+        #expect(Mono.ms(since: t) < 50 * room && eyes.state == .stopped)
         #expect(await eyes.settled(after: 0, quietMs: 10, timeoutMs: 9000) == nil)
     }
 

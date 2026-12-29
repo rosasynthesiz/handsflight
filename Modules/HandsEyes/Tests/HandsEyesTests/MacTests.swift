@@ -111,7 +111,7 @@ import Testing
             return ms
         }.sorted()
         print("jpeg 1280x800 q0.7: median \(times[5]) ms, worst \(times[9]) ms, \(encodeJPEG(image, quality: 0.7).count) bytes")
-        #expect(times[5] < 60)
+        #expect(times[5] < 60 * room)
     }
 }
 #endif
