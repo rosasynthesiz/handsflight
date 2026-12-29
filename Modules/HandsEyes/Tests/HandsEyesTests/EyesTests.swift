@@ -102,7 +102,8 @@ import Testing
         let took = Mono.ms(since: after)
         busy.cancel()
         #expect(took >= 150 && took < 250, "took \(took) ms")
-        #expect(f.seq > 5 && f.time > after)
+        // The newest one, from the second half of the wait: how many came before it depends on the computer.
+        #expect(f.seq > 1 && Mono.ms(since: after) - Mono.ms(since: f.time) > 75)
     }
 
     @Test func blinkingCaretDoesNotHoldItBack() async throws {
