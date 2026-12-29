@@ -1,0 +1,53 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', '.github/ISSUE_TEMPLATE/**']
+  pull_request:
+    paths-ignore: ['**.md', '.github/ISSUE_TEMPLATE/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    name: Mac
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Build the app
+        run: ./scripts/build_app.sh
+      - name: Test every module
+        run: ./scripts/test_all.sh
+        env: { JOBS: 1 }
+
+  windows:
+    name: Windows
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Build both programs and test the shell
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File Windows\build.ps1 -Core -Test
+      - name: Test the core
+        shell: powershell
+        env: { HANDS_TEST_OS: mac }
+        run: |
+          foreach ($module in 'HandsCore', 'HandsRules', 'HandsBrain', 'HandsLoop') {
+            swift test --package-path "Modules\$module" --experimental-maximum-parallelization-width 4
+            if ($LASTEXITCODE -ne 0) { throw "$module failed." }
+          }

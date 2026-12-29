@@ -1,0 +1,44 @@
+name: Something went wrong
+description: HandsFlight did the wrong thing, or nothing.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please leave private words, names and pictures out. If something ran, was sent or was paid without a question, report it in the Security tab instead.
+  - type: textarea
+    id: wanted
+    attributes:
+      label: What did you say or type, and what should have happened?
+    validations: { required: true }
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened instead?
+    validations: { required: true }
+  - type: input
+    id: app
+    attributes:
+      label: In which app?
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your system
+      options: [Mac with Apple silicon, Mac with Intel, Windows 11, Windows 10]
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version of HandsFlight and of the system
+      placeholder: 0.1.0, macOS 26.2
+    validations: { required: true }
+  - type: input
+    id: models
+    attributes:
+      label: Models for listening and thinking
+      placeholder: macOS, gemma4 with Ollama
+  - type: textarea
+    id: log
+    attributes:
+      label: Lines of the log around that time
+      description: It holds times, kinds of steps and names of apps, but nothing you said or typed. Please look it over first. On a Mac in ~/Library/Logs/HandsFlight, on Windows in %LOCALAPPDATA%\HandsFlight\HandsFlight.log.
+      render: text

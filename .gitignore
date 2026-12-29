@@ -1,0 +1,12 @@
+.build/
+.scratch*/
+*.xcuserstate
+.DS_Store
+logs/
+dist/
+*.env
+__pycache__/
+.signing.sha256
+previews/
+bench-result/
+bench/results/
