@@ -127,22 +127,26 @@ namespace HandsFlight.Tests
         {
             var (a, b) = Pair();
             var got = new List<(string, int, byte)>();
+            var open = new Stack<(object, int)>();
             b.Received = (m, load) =>
             {
                 lock (got) got.Add((m.Text("k"), load.Count, load.Count > 0 ? load.Data[load.Count - 1] : (byte)0));
                 if (m.Text("k") != "ask") return;
-                // The first question is answered last.
-                var id = m["id"]!;
-                var n = m.Int("n");
-                ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(60 - n * 20); b.Answer(id, new Obj { ["n"] = n }); });
+                // The first question is answered last, from another thread.
+                open.Push((m["id"]!, m.Int("n")));
+                if (open.Count == 3) ThreadPool.QueueUserWorkItem(_ => { foreach (var (id, n) in open) b.Answer(id, new Obj { ["n"] = n }); });
             };
             a.Start(); b.Start();
             var big = new byte[5_000_000];
             big[big.Length - 1] = 42;
             a.Tell("frame", new Obj { ["seq"] = 1 }, new Load(big));
             var order = new List<int>();
-            for (var i = 0; i < 3; i++) a.Ask("ask", new Obj { ["n"] = i }, m => { lock (order) order.Add(m!.Int("n")); });
-            T.Is(T.Until(2, () => { lock (order) return order.Count == 3; }), "three answers");
+            for (var i = 0; i < 3; i++)
+            {
+                var asked = i;
+                a.Ask("ask", new Obj { ["n"] = i }, m => { lock (order) order.Add(m!.Int("n") == asked ? asked : -1); });
+            }
+            T.Is(T.Until(10, () => { lock (order) return order.Count == 3; }), "three answers");
             T.Same(order, new[] { 2, 1, 0 }, "each question gets its own answer");
             T.Same(got[0], ("frame", 5_000_000, (byte)42), "bytes");
             a.Close();

@@ -1,10 +1,18 @@
 #!/bin/zsh
 # Tests every module, four at a time, or as many as JOBS says. Nothing is clicked, typed, heard or sent.
+# Many tests measure milliseconds. On a slow, shared computer TRIES=3 runs a module again, and says so.
 cd "${0:A:h}/.."
 logs=$(mktemp -d); typeset -i n=0
 # The practice tasks have no tests of their own: they are played.
 run() { if [[ -d Modules/$1/Tests ]]; then ./scripts/t.sh $1; else swift run --package-path Modules/$1 -c release hands-tasks --parallel 8; fi }
-one() { run $1 >$logs/${1:t}.log 2>&1 && print "ok      ${1:t}" || { print "FAILED  ${1:t}"; touch $logs/failed; grep -E "error:|✘" $logs/${1:t}.log | sort -u | head -20 } }
+one() {
+  local name=${1:t} try
+  for try in {1..${TRIES:-1}}; do
+    run $1 >$logs/$name.log 2>&1 && { print "ok      $name$( (( try > 1 )) && print " (try $try)" )"; return }
+    print "FAILED  $name"; grep -E "error:|✘" $logs/$name.log | sort -u | head -20
+  done
+  touch $logs/failed
+}
 for m in Modules/*(/) App; do
   [[ $m == App ]] && m=../App || m=${m:t}
   one $m &

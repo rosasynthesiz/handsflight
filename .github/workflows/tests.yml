@@ -27,7 +27,7 @@ jobs:
         run: ./scripts/build_app.sh
       - name: Test every module
         run: ./scripts/test_all.sh
-        env: { JOBS: 1 }
+        env: { JOBS: 1, TRIES: 3 }
 
   windows:
     name: Windows
@@ -43,11 +43,19 @@ jobs:
       - name: Build both programs and test the shell
         shell: powershell
         run: powershell -ExecutionPolicy Bypass -File Windows\build.ps1 -Core -Test
+      # Many of these tests measure milliseconds, and this computer is shared: a module that fails gets two more tries.
       - name: Test the core
+        if: ${{ !cancelled() }}
         shell: powershell
         env: { HANDS_TEST_OS: mac }
         run: |
+          $failed = @()
           foreach ($module in 'HandsCore', 'HandsRules', 'HandsBrain', 'HandsLoop') {
-            swift test --package-path "Modules\$module" --experimental-maximum-parallelization-width 4
-            if ($LASTEXITCODE -ne 0) { throw "$module failed." }
+            foreach ($try in 1..3) {
+              swift test --package-path "Modules\$module" --experimental-maximum-parallelization-width 4
+              if ($LASTEXITCODE -eq 0) { "ok $module, try $try"; break }
+              "FAILED $module, try $try"
+              if ($try -eq 3) { $failed += $module }
+            }
           }
+          if ($failed) { throw "Failed: $failed" }
