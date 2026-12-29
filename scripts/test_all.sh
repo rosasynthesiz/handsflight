@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Tests every module, four at a time, or as many as JOBS says. Nothing is clicked, typed, heard or sent.
-# Many tests measure milliseconds. On a slow, shared computer TRIES=3 runs a module again, and says so.
+# Many tests measure milliseconds. On a slow, shared computer TRIES=3 runs a module again, and says so,
+# and ROOM=3 gives the reading of the screen three times as long.
 cd "${0:A:h}/.."
 logs=$(mktemp -d); typeset -i n=0
 # The practice tasks have no tests of their own: they are played.

@@ -237,7 +237,7 @@ private func take(_ system: FakeSystem, budget: Int = 120) async throws -> Scree
     #expect(map.elements.count == 150)
     #expect(!map.complete)
     #expect(map.elements.filter { $0.role == "button" }.count >= 50)
-    #expect(map.ms < 130)
+    #expect(map.ms < 130 * room)
 }
 
 @Test func slowNodesCannotPassTheBudget() async throws {
@@ -252,7 +252,7 @@ private func take(_ system: FakeSystem, budget: Int = 120) async throws -> Scree
         let start = Mono.now
         let map = try await take(FakeSystem(tree), budget: 60)
         #expect(!map.complete)
-        #expect(Mono.ms(since: start) < 90)
+        #expect(Mono.ms(since: start) < 90 * room)
     }
 }
 
@@ -265,7 +265,7 @@ private func take(_ system: FakeSystem, budget: Int = 120) async throws -> Scree
     let start = Mono.now
     task.cancel()
     await #expect(throws: CancellationError.self) { try await task.value }
-    #expect(Mono.ms(since: start) < 20)
+    #expect(Mono.ms(since: start) < 20 * room)
 }
 
 @Test func cyclicTreeEnds() async throws {

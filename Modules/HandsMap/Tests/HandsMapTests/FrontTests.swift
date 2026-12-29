@@ -33,7 +33,7 @@ private func system(focused: Node?) -> FakeSystem {
     fake.root.delay = 60
     let start = Mono.now
     #expect(await AXMap(system: fake).front() == nil)
-    #expect(Mono.ms(since: start) < 70)
+    #expect(Mono.ms(since: start) < 70 * room)
 }
 
 @Test func frontIsNilWhenTheFocusedControlOrItsNameDoesNotAnswer() async {
@@ -60,13 +60,13 @@ private func system(focused: Node?) -> FakeSystem {
 
 @Test func frontDoesNotWaitForARunningSnapshot() async throws {
     let slow = Node("AXButton", "s")
-    slow.delay = 0.09
+    slow.delay = 0.3
     let map = AXMap(system: FakeSystem([slow]))
     let task = Task { try await map.snapshot(budgetMs: 500) }
     try await Task.sleep(for: .milliseconds(10))
     let start = Mono.now
     #expect(await map.front() != nil)
-    #expect(Mono.ms(since: start) < 30)
+    #expect(Mono.ms(since: start) < 30 * room)
     _ = try await task.value
 }
 

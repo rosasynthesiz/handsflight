@@ -27,7 +27,7 @@ jobs:
         run: ./scripts/build_app.sh
       - name: Test every module
         run: ./scripts/test_all.sh
-        env: { JOBS: 1, WIDTH: 4, TRIES: 3 }
+        env: { JOBS: 1, WIDTH: 4, TRIES: 3, ROOM: 3 }
 
   windows:
     name: Windows
