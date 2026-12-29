@@ -1,6 +1,6 @@
 # How HandsFlight works
 
-Say it or type it, and the Mac does it.
+HandsFlight is an AI agent for voice control and computer use: a person says or types what they need, and it works in the apps on the screen.
 
 ## The way of one request
 
