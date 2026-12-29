@@ -34,4 +34,5 @@ MainActor.assumeIsolated {
     pillSheets()
     setupSheets()
     otherSheets()
+    pageSheets()
 }
