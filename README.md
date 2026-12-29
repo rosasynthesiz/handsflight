@@ -91,6 +91,7 @@ With offline AI, nothing leaves your computer. With a cloud service, that servic
 HandsFlight is new: this is version 0.1, the first one.
 
 - **Tested on a Mac:** ten everyday tasks in Finder, Safari, Calculator, System Settings and other Apple apps, with typed requests: 29 of 29 runs were right. The same tasks were used to find faults, so new ones may do worse. Most other tests run on a pretend Mac and with recorded or computer-made voices. Tried on Apple silicon only.
+- **Tried by voice** by one person on one Mac: the last five spoken requests were all finished, one of them only after a click on Continue.
 - **Tested on Windows:** it passes its tests on one Windows 11 computer. Nobody has used it for daily work yet.
 - **In Blender** it builds something a little different each time. While the film above was made, five of nine builds were right at the end, and for the other four it said itself what was still missing.
 - It makes mistakes, more with small models. Watch it when something matters.
