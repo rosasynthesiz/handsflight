@@ -24,7 +24,8 @@ namespace HandsFlight
     sealed class Snapshot
     {
         public Phase Phase;
-        public string Heard = "", Caption = "", Problem = "";
+        /// `Receipt`: what the task that just ended took, in the core's words.
+        public string Heard = "", Caption = "", Problem = "", Receipt = "";
         public Question? Question;
         public Note? Note;
         public double Level, Usd;
@@ -32,15 +33,20 @@ namespace HandsFlight
         public double? StartedAt;
         public (double x, double y)? At;
         public bool Unsure, WantsSilence, Deaf, Opening, Silent, CanGoOn;
+        /// Pictures of the screen go to a live model right now.
+        public bool Watching;
+        /// `CanRemember`: the task that ended last can be remembered. `FromMemory`: it is a remembered one, and no model works on it.
+        public bool CanRemember, FromMemory;
 
         public static Snapshot Of(Obj m)
         {
             var s = new Snapshot
             {
-                Heard = m.Text("heard"), Caption = m.Text("caption"), Problem = m.Text("problem"), Level = m.Number("level") ?? 0, Usd = m.Number("usd") ?? 0,
+                Heard = m.Text("heard"), Caption = m.Text("caption"), Problem = m.Text("problem"), Receipt = m.Text("receipt"), Level = m.Number("level") ?? 0, Usd = m.Number("usd") ?? 0,
                 Steps = m.Int("steps"), StartedAt = m.Number("startedAt"), At = m.Point("at") is { } p ? (p.x, p.y) : null,
                 Unsure = m.Flag("unsure"), WantsSilence = m.Flag("wantsSilence"), Deaf = m.Flag("deaf"), Opening = m.Flag("opening"),
-                Silent = m.Flag("silent"), CanGoOn = m.Flag("canGoOn"),
+                Silent = m.Flag("silent"), CanGoOn = m.Flag("canGoOn"), Watching = m.Flag("watching"),
+                CanRemember = m.Flag("canRemember"), FromMemory = m.Flag("fromMemory"),
                 Phase = Enum.TryParse<Phase>(m.Text("phase"), true, out var phase) ? phase : Phase.Off,
             };
             if (m.TryGetValue("question", out var q) && q is Obj o && o.Text("id") != "")
@@ -58,7 +64,7 @@ namespace HandsFlight
 
         /// Everything but the voice level, which changes all the time and lays out no words.
         public string Key => string.Join("\u0001", Phase, Heard, Caption, Problem, Question?.Id, Question?.Text, Question?.Expires, Note?.Id, Note?.Text,
-            Usd, Steps, StartedAt, At, Unsure, WantsSilence, Deaf, Opening, Silent, CanGoOn);
+            Usd, Steps, StartedAt, At, Unsure, WantsSilence, Deaf, Opening, Silent, CanGoOn, Watching, Receipt, CanRemember, FromMemory);
     }
 
     /// An area with y going down, as on the screen of Windows.

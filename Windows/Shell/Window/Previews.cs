@@ -30,7 +30,14 @@ namespace HandsFlight
             public string? Wrong, Copied;
             /// Set: a download that has come this far, or has ended.
             public bool Arrived;
-            public void Models(Obj provider, Action<List<ModelInfo>?, string?> answer) { if (!Silent) answer(Found, null); }
+            public List<LiveModel> Watchers = new();
+            public List<Job> Known = new();
+            public void Jobs(Action<List<Job>?, string?> answer) => answer(Known, null);
+            public void RemoveJob(string id, Action<string?> answer) => answer(null);
+            public void RemoveJobs(Action<string?> answer) => answer(null);
+            public string? NotWatching;
+            public void Models(Obj provider, Action<List<ModelInfo>?, List<LiveModel>, string?> answer) { if (!Silent) answer(Found, Watchers, null); }
+            public void CheckLive(Obj provider, Action<string?> answer) { if (!Silent) answer(NotWatching); }
             public void Check(Obj provider, Action<string?> answer) { if (!Silent) answer(Wrong); }
             public KeyAnswer Judge = KeyAnswer.Good;
             public int MemoryGB { get; set; } = 32;
@@ -60,6 +67,7 @@ namespace HandsFlight
             public void Listen() { }
             public void Silence() { }
             public void Resume() { }
+            public void Remember() { }
             public void Answer(bool yes, string question) { }
             public void Type() { }
             public void Fix(string problem) { }
@@ -124,6 +132,11 @@ namespace HandsFlight
                 ("pill-2-unsure-in-a-task", new Snapshot { Phase = Phase.Hearing, Heard = "and then we went", Unsure = true, StartedAt = 1, Caption = "You took over. Say \u201Cgo on\u201D when ready." }),
                 ("pill-3-thinking", new Snapshot { Phase = Phase.Thinking, Heard = "open my mail", StartedAt = 1 }),
                 ("pill-4-acting", new Snapshot { Phase = Phase.Acting, Caption = "Clicking \u201CInbox\u201D", StartedAt = 1 }),
+                ("pill-5-receipt", new Snapshot { Phase = Phase.Idle, Caption = "Calculator is open.", Receipt = "1.8 s \u00B7 $0.0002" }),
+                ("pill-5-remember", new Snapshot { Phase = Phase.Idle, Caption = "Your notes are open with a new note.", Receipt = "6.4 s \u00B7 $0.0011", CanRemember = true }),
+                ("pill-4-live", new Snapshot { Phase = Phase.Acting, Caption = "Opening Notepad", StartedAt = 1, Watching = true }),
+                ("pill-4-live-long", new Snapshot { Phase = Phase.Thinking, Caption = "Reading the page about the night trains to the coast", StartedAt = 1, Watching = true }),
+                ("pill-4-live-hearing", new Snapshot { Phase = Phase.Hearing, Heard = said, StartedAt = 1, Watching = true }),
                 ("pill-5-asking", new Snapshot { Phase = Phase.Confirming, StartedAt = 1, Question = Ask("Send this email?") }),
                 ("question-long", new Snapshot { Phase = Phase.Confirming, StartedAt = 1, Question = Ask("Delete the 14 files in \u201COld drafts\u201D, including \u201CBudget for next year, final, checked.xlsx\u201D? They go to the Recycle Bin of this computer, and you can bring them back from there for a while.") }),
                 ("pill-6-paused", new Snapshot { Phase = Phase.Paused, Caption = "You took over. Say \u201Cgo on\u201D when ready.", StartedAt = 1 }),
@@ -166,6 +179,7 @@ namespace HandsFlight
             {
                 ("menu-1-not-listening", new Snapshot { Phase = Phase.Off }),
                 ("menu-2-listening", new Snapshot { Phase = Phase.Idle }),
+                ("menu-2-remember", new Snapshot { Phase = Phase.Idle, CanRemember = true }),
                 ("menu-3-working", new Snapshot { Phase = Phase.Acting, StartedAt = 1, Steps = 3, Usd = 0.012 }),
                 ("menu-4-waiting", new Snapshot { Phase = Phase.Confirming, StartedAt = 1, Steps = 2, Question = Ask("Send this email?") }),
             };
@@ -245,6 +259,12 @@ namespace HandsFlight
                 m.UseCloud(true);
                 keys.Write("OPENROUTER_API_KEY", MadeUp);
                 h.Found = CloudModels();
+                h.Watchers = new()
+                {
+                    new() { Id = LiveModel.Same, Name = "Same model" },
+                    new() { Id = "openai/gpt-realtime-2.1-mini", Name = "GPT Realtime 2.1 Mini" },
+                    new() { Id = "google/gemini-3.8-live", Name = "Gemini 3.8 Live" },
+                };
             }
             void Ready(SetupModel m, NoKeys keys, Pretend h)
             {
@@ -283,6 +303,19 @@ namespace HandsFlight
                 Show("setup-6-brain-cloud-other", SetupStep.Brain, (m, _, _) => { m.UseCloud(true); m.UseOther(); m.SetAddress("https://models.example.org/v1"); });
 
                 Show("setup-7-model", SetupStep.Model, Cloud, m => m.Choose(CloudModels()[0]));
+                Show("setup-7-model-live", SetupStep.Model, Cloud, m => { m.Choose(CloudModels()[0]); m.WatchWith(m.LiveModels[1].Id); });
+                Show("setup-7-model-live-same", SetupStep.Model, Cloud, m => { m.Choose(CloudModels()[0]); m.WatchWith(LiveModel.Same); });
+                Show("setup-7-model-live-trouble", SetupStep.Model, (m, k, h) => { Cloud(m, k, h); h.NotWatching = "OpenRouter did not open this live model. The limit of the key may be too low: leave at least $1 on it."; },
+                    m => { m.Choose(CloudModels()[0]); m.WatchWith(m.LiveModels[2].Id); });
+                Pretend? held = null;
+                Show("setup-7-model-live-checking", SetupStep.Model, (m, k, h) => { Cloud(m, k, h); held = h; }, m => { m.Choose(CloudModels()[0]); held!.Silent = true; m.WatchWith(m.LiveModels[1].Id); });
+                Show("setup-7-model-live-other-service", SetupStep.Model, (m, k, h) =>
+                {
+                    Cloud(m, k, h);
+                    m.UseOther();
+                    m.SetAddress("https://api.openai.com/v1");
+                    k.Write(m.Brain.KeyName, MadeUp);
+                }, m => { m.Choose(CloudModels()[0]); m.WatchWith(m.LiveModels[1].Id); });
                 Show("setup-7-model-free", SetupStep.Model, Cloud, m => m.Show = HandsFlight.Show.Free);
                 Show("setup-7-model-all", SetupStep.Model, Cloud, m => m.Show = HandsFlight.Show.All);
                 Show("setup-7-model-search", SetupStep.Model, Cloud, m => m.Search = "small");
@@ -292,6 +325,8 @@ namespace HandsFlight
                 Show("setup-7-model-loading", SetupStep.Model, (m, k, h) => { Cloud(m, k, h); h.Silent = true; });
                 Show("setup-7-model-list-failed", SetupStep.Model, (m, k, h) => { Cloud(m, k, h); h.Found = null; });
                 Show("setup-7-model-local", SetupStep.Model, (_, _, h) => h.Found = new() { Local(BrainChoice.FirstModel), Local("qwen3-vl:8b") });
+                Show("setup-7-model-local-live", SetupStep.Model, (_, _, h) => { h.Found = new() { Local(BrainChoice.FirstModel), Local("qwen3-vl:8b") }; h.Watchers = new() { new() { Id = LiveModel.Same, Name = "Same model" } }; },
+                    m => m.WatchWith(LiveModel.Same));
                 Show("setup-7-model-local-empty", SetupStep.Model, (m, _, h) => m.Use(LocalProgram.All[1]));
                 Show("setup-7-program-get", SetupStep.Model, (_, _, h) => { h.Found = null; h.Runs = false; h.Here = false; });
                 Show("setup-7-program-open", SetupStep.Model, (_, _, h) => { h.Found = null; h.Runs = false; });
@@ -317,7 +352,15 @@ namespace HandsFlight
                 Show("setup-privacy", SetupStep.Welcome, after: m => m.Aside = SetupModel.Page.Privacy);
                 Show("setup-privacy-bottom", SetupStep.Welcome, after: m => m.Aside = SetupModel.Page.Privacy, bottom: true);
                 Show("setup-privacy-cloud-bottom", SetupStep.Welcome, Ready, m => m.Aside = SetupModel.Page.Privacy, bottom: true);
+                Show("setup-privacy-live", SetupStep.Welcome, Ready, m => { m.LoadModels(); m.WatchWith("openai/gpt-realtime-2.1-mini"); m.Aside = SetupModel.Page.Privacy; });
                 Show("setup-acknowledgements", SetupStep.Welcome, after: m => m.Aside = SetupModel.Page.Notice);
+                Show("setup-jobs", SetupStep.Welcome, (_, _, h) => h.Known = new()
+                {
+                    new() { Id = "1", Words = "open my notes and start a new note", App = "Notepad", Runs = 3 },
+                    new() { Id = "2", Words = "show the display settings", App = "Settings", Runs = 1 },
+                    new() { Id = "3", Words = "sort this folder by date", App = "File Explorer", Off = true },
+                }, m => m.OpenJobs());
+                Show("setup-jobs-empty", SetupStep.Welcome, after: m => m.OpenJobs());
                 Show("setup-shortcuts", SetupStep.Welcome, after: m => m.Aside = SetupModel.Page.Shortcuts);
                 Show("setup-shortcuts-recording", SetupStep.Welcome, after: m => { m.Aside = SetupModel.Page.Shortcuts; m.Record(SetupModel.Slot.Type); });
                 Show("setup-shortcuts-taken", SetupStep.Welcome, (_, _, h) => h.Busy = true, m => m.Aside = SetupModel.Page.Shortcuts);

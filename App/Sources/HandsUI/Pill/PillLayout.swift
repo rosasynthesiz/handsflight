@@ -34,7 +34,7 @@ public enum PillLayout {
                 ? CGRect(x: tiny.minX, y: tiny.minY, width: compact.width - corner * 2, height: compact.height)
                 : CGRect(x: left, y: margin, width: row, height: row)
         case .stop, .start, .type: return s.isCompact ? disc(tiny.maxX - corner, rowCentre, small) : disc(right - row / 2)
-        case .resume: return disc(right - row / 2 - round - 8)
+        case .resume, .remember: return disc(right - row / 2 - round - 8)
         case .fix: return CGRect(x: left + row, y: rowCentre - round / 2, width: 118, height: round)
         case .close: return disc(right - 12 - small / 2, margin + top(s) - 12 - small / 2, small)
         // No sits above Stop, so a missed Stop can never land on Yes.
@@ -46,11 +46,16 @@ public enum PillLayout {
     /// A button under the words lifts them above the round buttons, and they get the whole width.
     static func lift(_ s: PillState) -> CGFloat { s.controls.contains(.fix) ? round + 8 : 0 }
     /// Room right of the words, for the round buttons.
-    static func trailing(_ s: PillState) -> CGFloat { lift(s) > 0 ? 22 : s.controls.contains(.resume) ? 10 + 2 * (round + 8) : 18 + round + 8 }
+    static func trailing(_ s: PillState) -> CGFloat { lift(s) > 0 ? 22 : s.controls.contains(.resume) || s.canRemember ? 10 + 2 * (round + 8) : 18 + round + 8 }
 
     /// Lines of words in the bottom row. A problem is shown whole, because it says what to do.
     static func most(_ s: PillState) -> Int { s.mode == .problem ? 6 : 2 }
-    static func lines(_ s: PillState) -> Int { min(max(Type.body.lines(s.line, width: wide - row - trailing(s) - (s.question == nil ? 0 : TimeLeft.width), .regular), 1), most(s)) }
+    static func lines(_ s: PillState) -> Int { min(allLines(s), most(s)) }
+    /// What stands at the end of the row, beside the words.
+    private static func beside(_ s: PillState) -> CGFloat {
+        s.question != nil ? TimeLeft.width : s.watched ? LiveMark.width : s.receipt.isEmpty ? 0 : ReceiptMark.width(s.receipt)
+    }
+    static func allLines(_ s: PillState) -> Int { max(Type.body.lines(s.line, width: wide - row - trailing(s) - beside(s), .regular), 1) }
     private static func rowHeight(_ s: PillState) -> CGFloat { row + lift(s) + CGFloat(lines(s) - 1) * Type.body.line }
 
     /// Upper edge of a card with a note, above the lower edge of the pill.

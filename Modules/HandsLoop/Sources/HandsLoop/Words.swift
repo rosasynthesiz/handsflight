@@ -99,6 +99,20 @@ enum Words {
     private static let inside = ["不对", "不對", "不是", "错了", "錯了", "另一个", "另一個", "别的", "別的", "違う", "違い", "ちがう", "じゃない", "別の", "他の", "ほかの", "間違", "아니", "ไม่ใช่", "ผิด", "อันอื่น"]
     private static func keys(_ s: String) -> Set<String> { Set(list(s)) }
 
+    /// The first word that means something else at another time or place, as it was said.
+    static func thatChanges(in s: String) -> String? {
+        s.split(whereSeparator: \.isWhitespace).map { $0.trimmingCharacters(in: .punctuationCharacters) }.first { changing.contains(key($0)) }
+    }
+    private static let changing = keys("""
+        this that that's it it's its these those here there today tonight tomorrow yesterday now \
+        idhu ithu idha itha adhu athu adha atha inga anga innaikku inniku naalaikku naalaiku nethu ippo \
+        இது இதை இந்த அது அதை அந்த இங்க இங்கே அங்க அங்கே இன்று இன்னைக்கு நாளை நாளைக்கு நேற்று நேத்து இப்போ இப்போது
+        """)
+    /// The person has said these words themselves: nothing was made up, and no Return is in it.
+    static func says(_ goal: String, _ text: String) -> Bool {
+        contains(goal, text) && !text.contains { $0.isNewline || $0 == "\t" || $0.unicodeScalars.contains(where: \.properties.isEmojiPresentation) }
+    }
+
     /// "Never mind", "forget it", "leave it": the person does not want the task any more. Only when nothing else is said.
     static func takesBack(_ s: String) -> Bool {
         let w = list(s).filter { !fillers.contains($0) }

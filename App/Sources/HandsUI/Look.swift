@@ -17,6 +17,11 @@ public enum Type {
     var nudge: CGFloat { switch self { case .large: 2; case .body: 1.75; case .small: 1.25 } }
     public var line: CGFloat { switch self { case .large: 34; case .body: 23; case .small: 18 } }
 
+    /// How long the text is in one line, with digits of equal width.
+    func width(_ text: String) -> CGFloat {
+        ceil((text as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular)]).width)
+    }
+
     /// How many lines the text needs at this width.
     func lines(_ text: String, width: CGFloat, _ weight: NSFont.Weight) -> Int {
         let style = NSMutableParagraphStyle()

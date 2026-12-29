@@ -65,6 +65,13 @@ extension EarsEngine {
     }
     #endif
 
+    /// Loads what takes long to load, before the person wants to talk. The microphone stays closed, and nothing is asked for that could cost money.
+    public func getReady() {
+        #if !os(Windows)
+        if case .program = self { VoiceModel.shared(for: self).getReady() }
+        #endif
+    }
+
     /// Asks for an answer with one second of made sound. Throws an `EarsError` in plain words when it does not work.
     public func test() async throws {
         let transcriber = transcriber()

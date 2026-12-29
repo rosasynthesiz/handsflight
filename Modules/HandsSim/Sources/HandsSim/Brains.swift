@@ -182,7 +182,9 @@ public final class PerfectBrain: Brain, @unchecked Sendable {
 final class MeteredBrain: Brain, @unchecked Sendable {
     private let brain: any Brain
     private let lock = NSLock()
-    private var total = Usage()
+    private var total = Usage(), asked = 0
+    /// How often it was asked for steps or whether the task is done.
+    var requests: Int { lock.withLock { asked } }
     var usage: Usage { lock.lock(); defer { lock.unlock() }; return total }
     var name: String { brain.name }
     init(_ brain: any Brain) { self.brain = brain }
@@ -194,6 +196,7 @@ final class MeteredBrain: Brain, @unchecked Sendable {
     }
 
     func act(_ request: BrainRequest) -> AsyncThrowingStream<BrainEvent, Error> {
+        lock.withLock { asked += 1 }
         let inner = brain.act(request)
         return AsyncThrowingStream { out in
             let task = Task {
@@ -208,7 +211,10 @@ final class MeteredBrain: Brain, @unchecked Sendable {
             out.onTermination = { _ in task.cancel() }
         }
     }
-    func check(_ request: BrainRequest) async throws -> Verdict { try await brain.check(request) }
+    func check(_ request: BrainRequest) async throws -> Verdict {
+        lock.withLock { asked += 1 }
+        return try await brain.check(request)
+    }
     func meant(_ words: String, after: String) async throws -> Bool { try await brain.meant(words, after: after) }
     func warm() async { await brain.warm() }
 }

@@ -9,7 +9,7 @@ import HandsCore
 struct Agreed {
     let what: String, times: Int
     /// What stands in the same line, the best name first, and what stands above.
-    private let line: [String], above: String?
+    let line: [String], above: String?
     /// Other buttons on the screen have the same name, so the question has to say which one is meant.
     private let isOneOfMany: Bool
     private let map: ScreenMap?
@@ -40,6 +40,15 @@ struct Agreed {
     }
     /// A list can move or change under a button while the person thinks about the answer.
     func standsNextToTheSame(_ now: Agreed) -> Bool { !isOneOfMany || (line == now.line && (!line.isEmpty || above == now.above)) }
+
+    /// For a remembered task. After a yes the name alone is never enough where something with a name stands beside it: the next time "Remove"
+    /// can stand in the line of something else.
+    func control(_ e: UIElement, _ map: ScreenMap, agreed: Bool) -> JobControl {
+        let w = map.windowFrame, place = { (v: CGFloat, from: CGFloat, size: CGFloat) in size > 0 ? Double((v - from) / size) : 0 }
+        return JobControl(role: e.role, label: e.label, isAlone: map.complete && !isOneOfMany && !(agreed && !line.isEmpty),
+                          around: (line.isEmpty ? [above].compactMap { $0 } : line).map(ScreenMark.number),
+                          x: place(e.frame.midX, w.minX, w.width), y: place(e.frame.midY, w.minY, w.height))
+    }
 
     /// After a scroll: beyond doubt the same one. A list can use the same control for another line, so what stands around it counts even
     /// when no other has its name.

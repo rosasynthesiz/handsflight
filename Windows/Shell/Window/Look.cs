@@ -57,6 +57,9 @@ namespace HandsFlight
             return t;
         }
 
+        /// How long the text is in one line.
+        public static double Width(string text, TextSize size) => Math.Ceiling(Lay(text, size, 0, Colors.Black, FontWeights.Normal).WidthIncludingTrailingWhitespace);
+
         /// How many lines the text needs at this width.
         public static int Lines(string text, TextSize size, double width, bool bold) =>
             text == "" ? 1 : Math.Max(1, (int)Math.Round(Lay(text, size, width, Colors.Black, bold ? FontWeights.SemiBold : FontWeights.Normal).Height / size.Line));

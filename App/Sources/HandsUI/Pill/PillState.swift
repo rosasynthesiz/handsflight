@@ -8,6 +8,8 @@ public enum PillMode: String, CaseIterable, Sendable {
 
 public enum PillControl: String, CaseIterable, Sendable {
     case grip, resume, stop, start, type, yes, no, close
+    /// The bookmark: next time without a model.
+    case remember
     /// "Open Setup", under a problem that Setup can put right.
     case fix
 }
@@ -22,6 +24,12 @@ public struct PillState: Equatable, Sendable {
     /// Words for the person to read, on a card of their own.
     public var note: SessionSnapshot.Note?
     public var taskRuns: Bool
+    /// A model is shown the screen as it changes. The person must always see that.
+    public var watched = false
+    /// What the task took, beside its last words. Empty when both do not fit.
+    public var receipt = ""
+    /// The task that has just ended can be remembered.
+    var canRemember = false
     /// What the Stop button ends: the task, or else the listening.
     public var stopEndsTask = false
     /// Kept small although there is something to say: talk that may not be meant for us, or a pointer resting on the button.
@@ -100,9 +108,14 @@ public struct PillState: Equatable, Sendable {
             note = n
             if !s.silent, s.phase == .idle || overheard { line = n.heard.isEmpty ? "" : "You asked: " + n.heard; lineIsQuiet = true }
         }
-        small = overheard || held
         canGoOn = s.canGoOn && s.phase == .idle
         self.typesOnly = typesOnly
+        watched = s.watching && [.thinking, .acting, .hearing].contains(mode)
+        small = (overheard && !watched) || held
+        canRemember = s.canRemember && mode == .rest && note == nil && !canGoOn && !line.isEmpty && !lineIsQuiet && !small
+        receipt = mode == .rest && note == nil && !line.isEmpty && !lineIsQuiet ? s.receipt : ""
+        // The words come first. Where both do not fit, the receipt is left out.
+        if !receipt.isEmpty, PillLayout.allLines(self) > PillLayout.most(self) { receipt = "" }
     }
 
     /// The loop ends its own words with this when a word would not be heard.
@@ -125,6 +138,7 @@ public struct PillState: Equatable, Sendable {
         guard mode != .hidden else { return [] }
         var c: [PillControl] = [.grip, mode == .off || !listens ? (typesOnly ? .type : .start) : .stop]
         if mode == .paused || (canGoOn && note == nil && !fixable && !isCompact) { c.append(.resume) }
+        if canRemember { c.append(.remember) }
         if question != nil { c += [.yes, .no] }
         if note != nil { c.append(.close) }
         if fixable, note == nil, !isCompact { c.append(.fix) }

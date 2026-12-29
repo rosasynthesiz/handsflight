@@ -10,18 +10,23 @@ final class VoiceModel: @unchecked Sendable {
     }
 
     let transcriber: Transcriber
-    /// Seconds a model that finished loading for nobody is kept.
+    /// Seconds a loaded model is kept while nobody uses it.
     private let keep: Double
+    /// Whether it is also kept after it was used. Loading it takes seconds, and the person often comes back soon.
+    private let lingers: Bool
     private let lock = NSLock()
     // Guarded by `lock`. The transcriber is also stopped under it, so that a stop never meets the load that comes after it.
     private var state = State.none
     private var user: ObjectIdentifier?
+    /// Counts who came and went, so that an old clock does not end a model that was used since.
+    private var visits = 0
     private var waiting: AsyncStream<Result<Void, Error>>.Continuation?
     private var exited: (@Sendable () -> Void)?
 
-    init(_ transcriber: Transcriber, keep: Double = 120) {
+    init(_ transcriber: Transcriber, keep: Double = 120, lingers: Bool = false) {
         self.transcriber = transcriber
         self.keep = keep
+        self.lingers = lingers
         transcriber.onExit { [weak self] in self?.modelExited() }
     }
 
@@ -38,14 +43,8 @@ final class VoiceModel: @unchecked Sendable {
             waiting = done
             self.user = ObjectIdentifier(user)
             self.exited = exited
-            switch state {
-            case .ready: return nil
-            case .loading(let task): return task
-            case .none:
-                let task = begin()
-                state = .loading(task)
-                return task
-            }
+            visits += 1
+            return loading()
         }
         guard let load else { return }
         Task { done.yield(await load.result) }
@@ -53,18 +52,37 @@ final class VoiceModel: @unchecked Sendable {
         throw CancellationError()
     }
 
-    /// A loaded model ends at once and gives its memory back.
+    /// Loads it for the person who will soon want to talk. Nobody has to be there yet.
+    func getReady() { lock.withLock { _ = loading() } }
+
+    /// Guarded by `lock`. Nil when it is there already.
+    private func loading() -> Task<Void, Error>? {
+        switch state {
+        case .ready: return nil
+        case .loading(let task): return task
+        case .none:
+            let task = begin()
+            state = .loading(task)
+            return task
+        }
+    }
+
+    /// A loaded model gives its memory back at once, or after a while when it lingers.
     func leave(_ user: AnyObject) {
-        lock.withLock {
+        let lingers = lock.withLock {
             // Ears that newer ones have replaced may have brought the model back for themselves. When nobody else is there it ends too.
-            guard self.user == nil || self.user == ObjectIdentifier(user) else { return }
+            guard self.user == nil || self.user == ObjectIdentifier(user) else { return false }
             self.user = nil
             exited = nil
+            visits += 1
             waiting?.finish()
-            if case .loading = state { return }
+            if case .loading = state { return false }
+            if self.lingers, case .ready = state { return true }
             state = .none
             transcriber.stop()
+            return false
         }
+        if lingers { endLater() }
     }
 
     /// It does not work: end it, whatever it is doing.
@@ -102,16 +120,20 @@ final class VoiceModel: @unchecked Sendable {
             if case .none = next { transcriber.stop() }
             return true
         }
-        guard forNobody else { return }
+        if forNobody { endLater() }
+    }
+
+    private func endLater() {
+        let visits = lock.withLock { self.visits }
         Task { [weak self, keep] in
             try? await Task.sleep(for: .seconds(keep))
-            self?.endUnused()
+            self?.endUnused(since: visits)
         }
     }
 
-    private func endUnused() {
+    private func endUnused(since visits: Int) {
         lock.withLock {
-            guard user == nil, case .ready = state else { return }
+            guard user == nil, self.visits == visits, case .ready = state else { return }
             state = .none
             transcriber.stop()
         }
@@ -142,7 +164,7 @@ final class VoiceModel: @unchecked Sendable {
             if let program, program.file == file { return program.model }
             // Another program was chosen. Two at a time could take too much memory; one that is in use ends with its session.
             program?.model.endWithoutUser()
-            let model = VoiceModel(engine.transcriber())
+            let model = VoiceModel(engine.transcriber(), keep: 300, lingers: true)
             program = (file, model)
             return model
         }

@@ -30,6 +30,10 @@ public struct PillView: View {
                 .frame(width: state.isCompact ? 22 : 28, height: state.isCompact ? 22 : 28)
                 .position(centre(.grip))
                 .offset(x: state.isCompact ? 3 : 0, y: problemLift)
+            if state.isCompact, state.watched {
+                // No room for the word, but it always shows.
+                LiveMark.dot.position(x: centre(.grip).x + 17, y: centre(.grip).y - 11)
+            }
             ForEach(state.controls.filter { $0 != .grip }, id: \.self) { c in
                 control(c)
                     .overlay { if focused == c { slot.inset(by: -3).strokeBorder(Ink.ivory, lineWidth: 2) } }
@@ -80,7 +84,7 @@ public struct PillView: View {
     private var row: some View {
         HStack(alignment: .bottom, spacing: 0) {
             LiveLine(text: state.line, live: state.mode == .hearing || state.mode == .thinking, most: PillLayout.most(state)).foregroundStyle(state.lineIsQuiet ? quiet : words)
-            if let q = state.question { TimeLeft(expires: q.expires, frozenAt: frozenAt).foregroundStyle(quiet) }
+            if let q = state.question { TimeLeft(expires: q.expires, frozenAt: frozenAt).foregroundStyle(quiet) } else if state.watched { LiveMark().foregroundStyle(quiet) } else if !state.receipt.isEmpty { ReceiptMark(words: state.receipt).foregroundStyle(quiet) }
         }
             .padding(.leading, PillLayout.row)
             .padding(.trailing, PillLayout.trailing(state))
@@ -111,6 +115,9 @@ public struct PillView: View {
         case .resume:
             Circle().fill(Ink.ivory.opacity(0.14 + lift))
                 .overlay { Triangle().fill(Ink.ivory).frame(width: 11, height: 13).offset(x: 1.5) }
+        case .remember:
+            Circle().fill(Ink.ivory.opacity(0.14 + lift))
+                .overlay { Image(systemName: "bookmark").font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.ivory) }
         case .yes:
             slot.fill(Ink.accent.opacity(hovered == c ? 1 : 0.94))
                 .overlay { Text("Yes").type(.body, .semibold).foregroundStyle(Ink.night) }
@@ -127,6 +134,32 @@ public struct PillView: View {
     /// Layout rects count from the bottom, SwiftUI from the top.
     private func centre(_ c: PillControl) -> CGPoint {
         CGPoint(x: rect(c).midX, y: PillLayout.panel.height - rect(c).midY)
+    }
+}
+
+/// A model watches the screen right now.
+struct LiveMark: View {
+    static let width: CGFloat = 48
+    static var dot: some View { Circle().fill(Ink.accent).frame(width: 6, height: 6).accessibilityLabel(says) }
+    private static let says = "The model sees the screen live"
+    var body: some View {
+        HStack(spacing: 5) {
+            Self.dot
+            Text("Live").type(.small)
+        }
+        .fixedSize().frame(width: Self.width, height: Type.body.line, alignment: .trailing)
+        .accessibilityElement().accessibilityLabel(Self.says)
+    }
+}
+
+/// What the task took.
+struct ReceiptMark: View {
+    var words: String
+    /// With the room before it.
+    static func width(_ words: String) -> CGFloat { Type.small.width(words) + 16 }
+    var body: some View {
+        Text(words).type(.small).monospacedDigit().lineLimit(1)
+            .fixedSize().frame(width: Self.width(words), height: Type.body.line, alignment: .trailing)
     }
 }
 

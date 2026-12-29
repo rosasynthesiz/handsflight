@@ -561,7 +561,7 @@ namespace HandsFlight.Tests
             Check();
             var (x, y) = at.Center;
             var there = Native.GetAncestor(Native.WindowFromPoint(new POINT { x = x, y = y }), Native.GA_ROOT);
-            if (app == null || Desk.PidOf(there) != app.Id) throw new SomebodyIsHere("something else lies over the button");
+            if (app == null || Desk.PidOf(there) != app.Id) throw new SomebodyIsHere($"something else lies over the button at {x}, {y}: {Desk.ClassOf(there)}");
             Win32.SetCursorPos(x, y);
             Thread.Sleep(60);
             Check();

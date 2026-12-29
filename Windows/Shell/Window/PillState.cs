@@ -6,8 +6,8 @@ namespace HandsFlight
     /// `Off` is the small pill while nobody listens; `Hidden` is no pill at all.
     enum PillMode { Hidden, Off, Rest, Hearing, Thinking, Acting, Asking, Paused, Problem }
 
-    /// `Fix` is "Open Setup", under a problem that Setup can put right.
-    enum PillControl { Grip, Resume, Stop, Start, Type, Yes, No, Close, Fix }
+    /// `Remember` is the bookmark: next time without a model. `Fix` is "Open Setup", under a problem that Setup can put right.
+    enum PillControl { Grip, Resume, Stop, Start, Type, Yes, No, Close, Fix, Remember }
 
     /// What the pill shows for one snapshot. The voice level is kept apart.
     sealed class PillState
@@ -25,11 +25,15 @@ namespace HandsFlight
         /// What a screen reader says for the question or the problem.
         public string? Spoken;
         public bool TaskRuns;
+        /// A model is shown the screen as it changes. The person must always see that.
+        public bool Watched;
+        /// What the task took, beside its last words. "" when both do not fit.
+        public string Receipt = "";
         /// What the Stop button ends: the task, or else the listening.
         public bool StopEndsTask;
         /// Kept small although there is something to say: talk that may not be meant for us, or a pointer resting on the button.
         bool small;
-        bool listens = true, typesOnly, fixable, canGoOn;
+        bool listens = true, typesOnly, fixable, canGoOn, canRemember;
 
         public PillState() { }
         public PillState(PillMode mode, string line = "") { Mode = mode; Line = line; }
@@ -96,8 +100,14 @@ namespace HandsFlight
                 p.Note = n;
                 if (!s.Silent && (s.Phase == Phase.Idle || overheard)) { p.Line = n.Heard == "" ? "" : "You asked: " + n.Heard; p.LineIsQuiet = true; }
             }
-            p.small = overheard || held;
+            p.Watched = s.Watching && p.Mode is PillMode.Thinking or PillMode.Acting or PillMode.Hearing;
+            p.small = (overheard && !p.Watched) || held;
             p.canGoOn = s.CanGoOn && s.Phase == Phase.Idle;
+            var result = p.Mode == PillMode.Rest && p.Note == null && p.Line != "" && !p.LineIsQuiet;
+            p.canRemember = s.CanRemember && result && !p.canGoOn && !p.small;
+            if (result) p.Receipt = s.Receipt;
+            // The words come first. Where both do not fit, the receipt is left out.
+            if (p.Receipt != "" && PillLayout.AllLines(p) > PillLayout.Most(p)) p.Receipt = "";
             p.typesOnly = typesOnly;
             // While nothing else wants to be read. It stays whole until it is put right.
             if (warning != "" && !problem && !s.Opening && !p.TaskRuns && p.Note == null && s.Phase is Phase.Off or Phase.Idle && (ready || s.Phase != Phase.Off))
@@ -105,6 +115,7 @@ namespace HandsFlight
                 Show(PillMode.Problem, warning, "");
                 p.Spoken = warning;
                 p.small = false;
+                p.canRemember = false;
             }
             return p;
         }
@@ -136,6 +147,7 @@ namespace HandsFlight
                 c.Add(PillControl.Grip);
                 c.Add(Mode == PillMode.Off || !listens ? typesOnly ? PillControl.Type : PillControl.Start : PillControl.Stop);
                 if (Mode == PillMode.Paused || (canGoOn && Note == null && !fixable && !IsCompact)) c.Add(PillControl.Resume);
+                if (canRemember) c.Add(PillControl.Remember);
                 if (Question != null) { c.Add(PillControl.Yes); c.Add(PillControl.No); }
                 if (Note != null) c.Add(PillControl.Close);
                 if (fixable && Note == null && !IsCompact) c.Add(PillControl.Fix);
@@ -145,7 +157,7 @@ namespace HandsFlight
 
         /// The same on the screen.
         public bool Looks(PillState o) => Mode == o.Mode && Line == o.Line && LineIsQuiet == o.LineIsQuiet && Question?.Id == o.Question?.Id && Question?.Text == o.Question?.Text
-            && Note?.Id == o.Note?.Id && Note?.Text == o.Note?.Text && TaskRuns == o.TaskRuns && StopEndsTask == o.StopEndsTask && IsCompact == o.IsCompact
+            && Note?.Id == o.Note?.Id && Note?.Text == o.Note?.Text && TaskRuns == o.TaskRuns && StopEndsTask == o.StopEndsTask && Watched == o.Watched && Receipt == o.Receipt && IsCompact == o.IsCompact
             && string.Join(",", Controls) == string.Join(",", o.Controls) && Equals(Place, o.Place);
     }
 
@@ -165,7 +177,7 @@ namespace HandsFlight
         /// The button in the small pill, and the X of a card.
         public const double Small = 28;
         public const double QuestionTop = 22, QuestionBottom = 18, QuestionWidth = Wide - 44, NoteWidth = Wide - 22 - 52, NoteTop = 18, NoteBottom = 6;
-        public const double TimeLeftWidth = 72;
+        public const double TimeLeftWidth = 72, LiveWidth = 48;
         /// Room for four large lines, or eight at reading size.
         public static readonly double QuestionMost = TextSize.Body.Line * 8;
         /// Tallest the card can get.
@@ -176,18 +188,27 @@ namespace HandsFlight
         public static Func<string, TextSize, double, bool, int> Measure = (text, size, width, bold) =>
             text == "" ? 1 : (int)Math.Ceiling(text.Length * size.Size * 0.5 / width);
 
+        /// How long a small text is in one line. The window puts in the real measure here too.
+        public static Func<string, double> Width = text => Math.Ceiling(text.Length * TextSize.Small.Size * 0.5);
+        /// What the receipt takes, with the room before it.
+        public static double ReceiptWidth(string words) => Width(words) + 16;
+
         static double Bottom => PanelH - Margin;
         public static double RowCentre => Bottom - Row / 2;
 
         /// A button under the words lifts them above the round buttons, and they get the whole width.
         public static double Lift(PillState s) => s.Controls.Contains(PillControl.Fix) ? Round + 8 : 0;
         /// Room right of the words, for the round buttons.
-        public static double Trailing(PillState s) => Lift(s) > 0 ? 22 : s.Controls.Contains(PillControl.Resume) ? 10 + 2 * (Round + 8) : 18 + Round + 8;
+        public static double Trailing(PillState s) => Lift(s) > 0 ? 22 : s.Controls.Contains(PillControl.Resume) || s.Controls.Contains(PillControl.Remember) ? 10 + 2 * (Round + 8) : 18 + Round + 8;
         /// Lines of words in the bottom row. A problem is shown whole, because it says what to do.
         public static int Most(PillState s) => s.Mode == PillMode.Problem ? 6 : 2;
-        public static double LineWidth(PillState s) => Wide - Row - Trailing(s) - (s.Question == null ? 0 : TimeLeftWidth);
-        public static int Lines(PillState s) => Math.Min(Math.Max(Measure(s.Line, TextSize.Body, LineWidth(s), false), 1), Most(s));
+        public static double LineWidth(PillState s) => Wide - Row - Trailing(s) - (s.Question != null ? TimeLeftWidth : s.Watched ? LiveWidth : s.Receipt != "" ? ReceiptWidth(s.Receipt) : 0);
+        public static int AllLines(PillState s) => Math.Max(Measure(s.Line, TextSize.Body, LineWidth(s), false), 1);
+        public static int Lines(PillState s) => Math.Min(AllLines(s), Most(s));
         public static double RowHeight(PillState s) => Row + Lift(s) + (Lines(s) - 1) * TextSize.Body.Line;
+
+        /// The mark that a model watches: right of the words, beside their last line.
+        public static Box LiveMark(PillState s) => new(Margin + Row + LineWidth(s), Bottom - Lift(s) - (Row - TextSize.Body.Line) / 2 - TextSize.Body.Line, LiveWidth, TextSize.Body.Line);
 
         /// Large type for up to four lines, reading size for more. An approval must not hide its own words.
         public static (TextSize size, int lines) QuestionFit(string text)
@@ -227,7 +248,8 @@ namespace HandsFlight
                 case PillControl.Start:
                 case PillControl.Type:
                     return s.IsCompact ? Disc(tiny.Right - corner, RowCentre, Small) : Disc(right - Row / 2, RowCentre, Round);
-                case PillControl.Resume: return Disc(right - Row / 2 - Round - 8, RowCentre, Round);
+                case PillControl.Resume:
+                case PillControl.Remember: return Disc(right - Row / 2 - Round - 8, RowCentre, Round);
                 case PillControl.Fix: return new Box(left + Row, RowCentre - Round / 2, 118, Round);
                 case PillControl.Close: return Disc(right - 12 - Small / 2, Bottom - Top(s) + 12 + Small / 2, Small);
                 // No sits above Stop, so a missed Stop can never land on Yes.

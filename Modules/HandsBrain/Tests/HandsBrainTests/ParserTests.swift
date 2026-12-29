@@ -72,6 +72,10 @@ private func one(_ s: String) -> Action? {
 @Test func thousandScale() {
     #expect(parse("click 500 1000", coordinates: .norm1000) == [.action(.click(.point(CGPoint(x: 900, y: 1250))))])
     #expect(parse("click 1001 5", coordinates: .norm1000) == [.unreadable("click 1001 5")])
+    // The model is told what was wrong, or it writes the same again.
+    let p = LineParser(frame: picture(), map: twelve, coordinates: .norm1000)
+    #expect(p.explained(.unreadable("dclick 1100 420")) == .unreadable("dclick 1100 420 (outside of the picture: X Y goes from 0 0 at the top left to 1000 1000 at the bottom right, whatever its size in pixels)"))
+    #expect(p.explained(.unreadable("click 999")) == .unreadable("click 999") && p.explained(.action(.done(""))) == .action(.done("")))
 }
 
 @Test func decorationsAndEnd() {

@@ -204,6 +204,11 @@ namespace HandsFlight
                 case MenuItem.Pause: keeper.Pause(); break;
                 case MenuItem.Resume: keeper.Resume(); break;
                 case MenuItem.Stop: shell.Stop("button"); break;
+                case MenuItem.Remember: keeper.Remember(); break;
+                case MenuItem.Jobs:
+                    setup.OpenJobs();
+                    setupWindow.Show();
+                    break;
                 case MenuItem.Type: Type(); break;
                 case MenuItem.Ears: OpenSetup(SetupStep.Ears); break;
                 case MenuItem.Model: OpenSetup(SetupStep.Model); break;
@@ -222,6 +227,7 @@ namespace HandsFlight
         public void Listen() { if (barred) OpenSetup(); else keeper.Listen(); }
         public void Silence() => keeper.Silence();
         public void Resume() => keeper.Resume();
+        public void Remember() => keeper.Remember();
         public void Answer(bool yes, string question) => keeper.Answer(yes, question);
         public void Fix(string problem) => OpenSetup(setup.PageFor(problem));
 

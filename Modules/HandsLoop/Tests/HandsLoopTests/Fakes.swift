@@ -48,20 +48,24 @@ final class FakeMap: MapSource, @unchecked Sendable {
                         UIElement(id: 3, role: "field", label: "Name", frame: CGRect(x: 40, y: 0, width: 10, height: 10))])
     /// The numbers of the window in front and of the one that every point lies in.
     let window = Box<Int?>(nil), under = Box<Int?>(nil)
-    let noFocus = Box(false), bundle = Box("app.notes"), title = Box("Doc"), host = Box<String?>(nil), focus = Box<UIElement?>(nil), letters = Box<Front.Letters?>(nil), frontDelay = Box(Duration.zero), silent = Box(0)
+    let noFocus = Box(false), app = Box("Notes"), bundle = Box("app.notes"), title = Box("Doc"), host = Box<String?>(nil), focus = Box<UIElement?>(nil), letters = Box<Front.Letters?>(nil), frontDelay = Box(Duration.zero), silent = Box(0)
     /// A focus that the app reports only from this time on.
     let nextFocus = Box<(at: Double, element: UIElement)?>(nil)
     /// How long the window takes to be read, and how often it was.
     let reading = Box(Duration.zero), reads = Box(0), whole = Box(true)
+    /// A slow window: the list is only whole when it may take this long.
+    let needsMs = Box(0)
     func snapshot(budgetMs: Int) async throws -> ScreenMap {
         reads.with { $0 += 1 }
         if reading.value > .zero { try await Task.sleep(for: reading.value) }
-        return map()
+        var m = map()
+        if budgetMs < needsMs.value { m.complete = false }
+        return m
     }
     /// Only pages get a second click.
     let isWeb = Box(true)
     private func map() -> ScreenMap {
-        var m = ScreenMap(seq: 1, time: Mono.now, appName: "Notes", bundleID: bundle.value, pid: 1, windowTitle: title.value, windowFrame: .zero, elements: elements.value, complete: whole.value, ms: 0)
+        var m = ScreenMap(seq: 1, time: Mono.now, appName: app.value, bundleID: bundle.value, pid: 1, windowTitle: title.value, windowFrame: .zero, elements: elements.value, complete: whole.value, ms: 0)
         m.isWeb = isWeb.value; m.window = window.value
         return m
     }
@@ -78,7 +82,7 @@ final class FakeMap: MapSource, @unchecked Sendable {
         if frontDelay.value > .zero { try? await Task.sleep(for: frontDelay.value) }
         if silent.with({ $0 -= 1; return $0 >= 0 }) { return nil }
         if let n = nextFocus.value, Mono.now >= n.at { focus.value = n.element }
-        var f = Front(appName: "Notes", bundleID: bundle.value, windowTitle: title.value, focused: noFocus.value ? nil : focus.value ?? elements.value.last)
+        var f = Front(appName: app.value, bundleID: bundle.value, windowTitle: title.value, focused: noFocus.value ? nil : focus.value ?? elements.value.last)
         f.letters = letters.value; f.pageHost = host.value; f.window = window.value
         return f
     }
@@ -180,6 +184,11 @@ final class FakeBrain: Brain, @unchecked Sendable {
     let mine = Box<Set<String>?>(nil), judgeTimes = Box<[String: Duration]>([:])
     /// What it still judges.
     let inLine = Box<[String]>([])
+    /// "prepare", "act", "rest", "close", in their order.
+    let watch = Box<[String]>([])
+    func prepare() { watch.with { $0.append("prepare") } }
+    func rest() { watch.with { $0.append("rest") } }
+    func close() { watch.with { $0.append("close") } }
     let requests = Box<[BrainRequest]>([]), cancelled = Box(0), verdict = Box(Verdict.success)
     /// Looks at the result, how long one takes, and what goes wrong with it or with a request.
     let checks = Box(0), checking = Box(Duration.zero), checkFails = Box<(any Error)?>(nil), actFails = Box<(any Error)?>(nil)
@@ -188,6 +197,7 @@ final class FakeBrain: Brain, @unchecked Sendable {
         self.init(actions.map { $0.map { .action($0) } }, first: first, gap: gap)
     }
     func act(_ r: BrainRequest) -> AsyncThrowingStream<BrainEvent, Error> {
+        watch.with { $0.append("act") }
         let i = requests.with { $0.append(r); return $0.count - 1 }
         let events = script[min(i, script.count - 1)]
         return AsyncThrowingStream { c in
@@ -258,6 +268,8 @@ struct FakeReflex: Reflex {
         case "yes": return .control(.yes)
         case "no": return .control(.no)
         case "undo": return .control(.undo)
+        case "remember that": return isFinal ? .control(.remember) : .none
+        case "forget that": return isFinal ? .control(.forget) : .none
         case "scroll down": return isFinal ? .act([.scroll(.down, amount: 3, at: nil)]) : .none
         case "scroll up": let up = [Action.scroll(.up, amount: 3, at: nil)]; return isFinal ? .act(up) : .prepare(up)
         case "zoom in": return isFinal ? .act([.key("cmd+=")]) : .none
@@ -296,11 +308,13 @@ struct FakeGate: Gate {
 
 struct Rig {
     let eyes = FakeEyes(), map = FakeMap(), motor: FakeMotor, person = FakePerson(), ears = FakeEars(), brain: FakeBrain, gate = FakeGate(), loop: HandsLoop
-    init(_ brain: FakeBrain, motorDelay: Duration = .zero, deaf: Bool = false, started: Bool = true, _ tune: (inout LoopConfig) -> Void = { _ in }) async {
+    init(_ brain: FakeBrain, motorDelay: Duration = .zero, deaf: Bool = false, started: Bool = true, jobs: (any JobStore)? = nil, _ tune: (inout LoopConfig) -> Void = { _ in }) async {
         FineTimer.start()
         self.brain = brain; motor = FakeMotor(delay: motorDelay)
         var c = LoopConfig(); c.takeoverGrace = 0.05; c.copies = { 0 }; tune(&c)
-        loop = HandsLoop(parts: Parts(eyes: eyes, map: map, motor: motor, person: person, ears: ears, brain: brain, reflex: FakeReflex(), gate: gate), config: c)
+        var parts = Parts(eyes: eyes, map: map, motor: motor, person: person, ears: ears, brain: brain, reflex: FakeReflex(), gate: gate)
+        parts.jobs = jobs
+        loop = HandsLoop(parts: parts, config: c)
         if started { await loop.start(deaf: deaf) }
     }
     var now: SessionSnapshot { loop.state }

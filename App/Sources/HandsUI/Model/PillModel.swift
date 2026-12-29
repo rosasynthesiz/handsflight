@@ -174,6 +174,7 @@ import Observation
     }
 
     public func resume() { session.resume() }
+    public func remember() { session.remember() }
 
     public func answer(_ yes: Bool, to id: UUID, now: Double = Mono.now) {
         settle(desk.answer(yes, to: id, now: now))
@@ -258,7 +259,7 @@ import Observation
         let time = readTime * (snapshot.problem == nil ? 1 : Self.problemStays)
         reading = (line, Task { [weak self] in
             // Its button does not vanish under the pointer.
-            repeat { try? await Task.sleep(for: .seconds(time)) } while !Task.isCancelled && (self?.hovered == .fix || self?.hovered == .resume)
+            repeat { try? await Task.sleep(for: .seconds(time)) } while !Task.isCancelled && [.fix, .resume, .remember].contains(self?.hovered)
             guard !Task.isCancelled, let self else { return }
             readLine = line
             refresh(now: Mono.now)

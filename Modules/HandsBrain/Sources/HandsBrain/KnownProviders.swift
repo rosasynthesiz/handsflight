@@ -19,7 +19,7 @@ public extension ProviderConfig {
 
     /// Adds what we know about a server and a model to what the person chose.
     static func known(name: String, address: String, model: String, key: KeySource?, usdPerTask: Double, usdPerDay: Double,
-                      info: ModelInfo? = nil, privateOnly: Bool = true) -> ProviderConfig {
+                      info: ModelInfo? = nil, privateOnly: Bool = true, live: String? = nil) -> ProviderConfig {
         let host = URL(string: address)?.host() ?? ""
         let mine = ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host)
         let known = [local, openRouter].first { URL(string: $0.baseURL)?.host() == (mine ? "127.0.0.1" : host) }
@@ -30,6 +30,10 @@ public extension ProviderConfig {
         p.dailyLimitUSD = mine ? nil : usdPerDay
         if !mine, let info, info.id == model { fit(&p, to: info) }
         p.extraBody["provider"] = privateOnly && host.lowercased() == "openrouter.ai" ? privateProviders : nil
+        p.live = live.flatMap { LiveModel.chosen($0, at: address) }
+        if mine { p.live?.prices = .free }
+        // A model that sees no pictures cannot watch.
+        if p.live?.way == .steps, p.pictureMaxSide == 0 { p.live = nil }
         return p
     }
 

@@ -120,6 +120,7 @@ import SwiftUI
         let (label, help): (String, String?) = switch c {
         case .grip: ("Move HandsFlight", "Drag to move")
         case .resume: ("Resume", nil)
+        case .remember: ("Remember this task", "Next time it runs at once, without a model")
         case .stop: ("Stop listening", nil)
         case .start: ("Start listening", nil)
         case .type: ("Type a request", nil)
@@ -162,6 +163,8 @@ import SwiftUI
                 model.answer(c == .yes, to: id)
             } else if inside, c == .resume {
                 model.resume()
+            } else if inside, c == .remember {
+                model.remember()
             } else if inside, c == .start {
                 model.startButton()
             } else if inside, c == .type {
@@ -184,6 +187,7 @@ import SwiftUI
         case .fix: model.fix(model.snapshot.problem ?? "")
         case .close: model.stop()
         case .resume: model.resume()
+        case .remember: model.remember()
         case .no: if let id = model.desk.question?.id { model.answer(false, to: id) }
         case .grip where model.state.hasMore: model.readAgain()
         case .yes, .grip: return false

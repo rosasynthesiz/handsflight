@@ -11,6 +11,8 @@ namespace HandsFlight
         void Listen();
         void Silence();
         void Resume();
+        /// Has the task that ended last remembered.
+        void Remember();
         void Answer(bool yes, string question);
         /// Opens the typing field.
         void Type();
@@ -123,6 +125,7 @@ namespace HandsFlight
                 case PillControl.Fix: actions.Fix(Snapshot.Problem); break;
                 case PillControl.Close: actions.Stop(); break;
                 case PillControl.Resume: actions.Resume(); break;
+                case PillControl.Remember: actions.Remember(); break;
                 case PillControl.No: if (Desk.Question is { } q) Answer(false, q.Id); break;
                 case PillControl.Grip when State.HasMore: ReadAgain(); break;
             }
@@ -193,7 +196,7 @@ namespace HandsFlight
             if (pointing is { } at && now >= at) { pointing = null; ReadAgain(); }
             if (holding is { } h && !holdingIsOver && now >= h) { holdingIsOver = true; again = true; }
             // Its button does not vanish under the pointer.
-            if (reading is { } r && now >= r.due && Hovered is not (PillControl.Fix or PillControl.Resume)) { readLine = r.line; reading = null; again = true; }
+            if (reading is { } r && now >= r.due && Hovered is not (PillControl.Fix or PillControl.Resume or PillControl.Remember)) { readLine = r.line; reading = null; again = true; }
             if (again) Refresh(now);
         }
 

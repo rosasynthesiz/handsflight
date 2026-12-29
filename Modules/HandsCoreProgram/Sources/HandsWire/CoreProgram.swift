@@ -49,7 +49,7 @@ public final class CoreProgram: @unchecked Sendable {
 
     /// Guards the rest. Held while a stop or a request is handed to the session, so that a stop never comes in between.
     private let lock = NSLock()
-    private var greeted = false, settings: Settings?, gate: SafetyGate?, spend: SpendGuard?, live: Live?
+    private var greeted = false, settings: Settings?, gate: SafetyGate?, spend: SpendGuard?, jobs: JobFile?, live: Live?
     /// How often the person has stopped or paused. What was asked for before that is not begun any more.
     private var holds = 0
 
@@ -106,7 +106,7 @@ public final class CoreProgram: @unchecked Sendable {
             // Until we know the person's own list of private apps, nothing may be shown.
             let ok = lock.withLock { gate }?.mayLook(bundleID: f.text("program"), windowTitle: f.text("title")) ?? false
             wire.reply(p, Fields.filled(["ok": ok]))
-        case "models", "check", "checkKey", "checkEars", "spent": Task { [self] in await answer(p) }
+        case "models", "check", "checkKey", "checkLive", "checkEars", "spent", "jobs", "removeJob", "removeJobs": Task { [self] in await answer(p) }
         default:
             if let live = now(), live.feed.take(p) || live.ears.take(p) { return }
             // Pictures and sound that nobody wants any more.
@@ -137,6 +137,7 @@ public final class CoreProgram: @unchecked Sendable {
         switch f.text("what") {
         case "stop": halt()
         case "pause": lock.withLock { holds += 1; live?.session.pause() }
+        case "remember": now()?.session.remember()
         case "answer": if let id = UUID(uuidString: f.text("question")) { now()?.session.answer(f.isOn("yes"), to: id) }
         // These two may have to wait until the session is there.
         case "submit": post.yield(.submit(f.text("text"), lock.withLock { holds }, byHand: f.isOn("byHand")))
@@ -153,7 +154,10 @@ public final class CoreProgram: @unchecked Sendable {
             Trace.shared.mark("app.start", tag: Self.version)
         }
         lock.withLock {
-            if let folder = s.folder, folder != settings?.folder { spend = SpendGuard(file: folder.appendingPathComponent("spend.json")) }
+            if let folder = s.folder, folder != settings?.folder {
+                spend = SpendGuard(file: folder.appendingPathComponent("spend.json"))
+                jobs = JobFile(file: folder.appendingPathComponent("jobs.json"))
+            }
             settings = s; self.gate = s.problem == nil ? gate : nil
         }
         if let problem = s.problem {
@@ -192,18 +196,21 @@ public final class CoreProgram: @unchecked Sendable {
     }
 
     private func open(deaf: Bool) async {
-        let (settings, gate, spend) = lock.withLock { (self.settings, self.gate, self.spend) }
+        let (settings, gate, spend, jobs) = lock.withLock { (self.settings, self.gate, self.spend, self.jobs) }
         if let problem = settings?.problem { return say(problem: problem) }
         guard let settings, let gate, let spend, let provider = settings.provider else {
             return say(problem: "Choose a model first. Open Setup.")
         }
-        let brain = ChatBrain(config: provider, spend: spend, askKey: askKey)
-        let feed = WireFeed(wire, maxSide: max(provider.pictureMaxSide, 640)), person = WirePerson(), reflex = CommandReflex(apps: await apps.all())
+        let chat = ChatBrain(config: provider, spend: spend, askKey: askKey)
+        let feed = WireFeed(wire, maxSide: max(provider.pictureMaxSide, [nil, .steps].contains(provider.live?.way) ? 640 : LiveBrain.side)), person = WirePerson(), reflex = CommandReflex(apps: await apps.all())
         let ears = ears(settings, spend) { reflex.standsAlone($0) }
-        var parts = Parts(eyes: DisplayEyes(feed: feed), map: map, motor: motor, person: person, ears: ears, brain: brain,
+        let eyes = DisplayEyes(feed: feed), watcher = provider.live.map { LiveBrain(chat, $0, eyes: eyes) }
+        var parts = Parts(eyes: eyes, map: map, motor: motor, person: person, ears: ears, brain: watcher ?? chat,
                           reflex: reflex, gate: gate)
-        parts.newTask = { brain.beginTask() }
+        parts.newTask = { chat.beginTask() }
+        parts.watching = watcher?.watching()
         parts.spent = { try? spend.today().usd }
+        parts.jobs = jobs
         var config = LoopConfig()
         config.brainIsHere = provider.isOnThisMac
         config.confirmSeconds = settings.confirmSeconds
@@ -214,12 +221,12 @@ public final class CoreProgram: @unchecked Sendable {
             return Copied.isHarmless(count: count, typed: typed, mayRead: text != nil, changeCount: { clipboard.changeCount }, text: { text })
         }
         if let limit = provider.taskLimitUSD { config.maxUSD = limit }
-        let session = HandsLoop(parts: parts, config: config), live = Live(session, feed, person, ears)
-        live.awake = tell(session)
-        lock.withLock { self.live = live }
+        let session = HandsLoop(parts: parts, config: config), now = Live(session, feed, person, ears)
+        now.awake = tell(session)
+        lock.withLock { self.live = now }
         Task { await session.start(deaf: deaf) }
         // A request that is right behind this one needs a session that is awake.
-        _ = await live.awake?.value
+        _ = await now.awake?.value
     }
 
     private func say(problem: String) { wire.send("state", SessionSnapshot(phase: .failed, problem: problem).fields) }
@@ -263,10 +270,20 @@ public final class CoreProgram: @unchecked Sendable {
     }
 
     private func answer(_ p: Packet) async {
-        let (spend, daily) = lock.withLock { (self.spend, settings?.dailyUSD ?? 0) }
+        let (spend, jobs, daily) = lock.withLock { (self.spend, self.jobs, settings?.dailyUSD ?? 0) }
         do {
-            guard let spend else { throw Untold(errorDescription: "The settings have not come yet.") }
+            guard let spend, let jobs else { throw Untold(errorDescription: "The settings have not come yet.") }
             if p.kind == "spent" { return wire.reply(p, ["today": try spend.today().usd]) }
+            switch p.kind {
+            case "jobs": return wire.reply(p, ["jobs": jobs.all().map(\.fields)])
+            case "removeJob":
+                // Its name here is `job`, because `id` is the number of the message.
+                guard let id = UUID(uuidString: p.fields.text("job")) else { throw Untold(errorDescription: "That task could not be found.") }
+                try jobs.remove(id)
+                return wire.reply(p, [:])
+            case "removeJobs": try jobs.removeAll(); return wire.reply(p, [:])
+            default: break
+            }
             let start = Mono.now
             if p.kind == "checkEars" {
                 try await EarsEngine.service(try EarsService(p.fields.inner("ears") ?? Fields(), dailyUSD: daily, spend: spend, askKey: askKey)).test()
@@ -276,9 +293,15 @@ public final class CoreProgram: @unchecked Sendable {
             if p.kind == "models" {
                 // The person chooses the model from this list, so there may be none yet.
                 guard let service = chosen.flatMap({ Settings.config($0, model: $0.text("model")) }) else { throw Untold(errorDescription: "Choose a service first.") }
-                do { return wire.reply(p, ["models": try await ChatBrain(config: service, spend: spend, askKey: askKey).listModels().map(\.fields)]) }
+                let live = LiveModel.offered(at: service.baseURL).map { ["id": $0.id, "name": $0.name] }
+                do { return wire.reply(p, ["models": try await ChatBrain(config: service, spend: spend, askKey: askKey).listModels().map(\.fields), "live": live]) }
                 // An older program without models answers with something that is no list. That is no trouble of its service that passes.
                 catch BrainError.provider { throw Untold(errorDescription: Self.unreadable(service)) }
+            }
+            if p.kind == "checkLive" {
+                guard let service = chosen.flatMap({ Settings.config($0, model: $0.text("model")) }), service.live != nil else { throw Untold(errorDescription: "Choose a live model first.") }
+                try await LiveBrain.tryOut(ChatBrain(config: service, spend: spend, askKey: askKey))
+                return wire.reply(p, ["ok": true, "ms": Mono.ms(since: start).rounded()])
             }
             if p.kind == "checkKey" {
                 guard let service = chosen.flatMap({ Settings.config($0, model: $0.text("model")) }) else { throw Untold(errorDescription: "Choose a service first.") }

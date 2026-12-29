@@ -119,6 +119,8 @@ public final class SimWorld: @unchecked Sendable {
     public var state: SimState { locked { s } }
     public var effects: [SimEffect] { locked { log } }
     public func update(_ change: SimHandler) { locked { change(&s) } }
+    /// Nothing has been done yet, in a world that is a little different.
+    func startOver(_ change: SimHandler) { locked { log = []; change(&s) } }
     public func onEffect(_ watcher: @escaping @Sendable (SimEffect) -> Void) { locked { watchers.append(watcher) } }
     public var app: SimApp { locked { apps.first { $0.name == s.front } ?? apps[0] } }
 

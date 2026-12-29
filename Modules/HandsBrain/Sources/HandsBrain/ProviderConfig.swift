@@ -90,6 +90,8 @@ public struct ProviderConfig: Codable, Equatable, Sendable {
     public var dailyLimitUSD: Double?
     public var maxOutputTokens: Int
     public var firstTokenTimeoutMs: Int
+    /// Watches the screen while a task runs. Nil: the model above gets one picture for each step.
+    public var live: LiveModel?
 
     public init(name: String, baseURL: String, model: String, key: KeySource? = nil, coordinates: Coordinates = .pixels,
                 pictureMaxSide: Int = 1280, jpegQuality: Double = 0.6, prices: Prices? = nil, requirePrices: Bool = false,

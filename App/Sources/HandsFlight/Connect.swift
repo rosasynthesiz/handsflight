@@ -35,7 +35,7 @@ final class UnreadableOptions: SessionControl, @unchecked Sendable {
 private func provider(_ b: BrainChoice) -> ProviderConfig {
     HandsConfig.provider(name: b.name, address: b.address.trimmingCharacters(in: .whitespacesAndNewlines), model: b.model,
                          key: b.keyFile.isEmpty ? nil : .init(file: b.keyFile, name: b.keyName),
-                         usdPerTask: b.usdPerTask, usdPerDay: b.usdPerDay, info: b.info, privateOnly: b.privateOnly)
+                         usdPerTask: b.usdPerTask, usdPerDay: b.usdPerDay, info: b.info, privateOnly: b.privateOnly, live: b.liveModel)
 }
 
 /// For questions that cost nothing: this guard's file is never written.
@@ -51,6 +51,7 @@ struct LiveModels: ModelLister {
             return brain.isLocal ? all.sorted { $0.id < $1.id } : all
         } catch { throw Self.plain(error, for: brain) }
     }
+    func tryLive(_ brain: BrainChoice) async throws { try await LiveBrain.tryOut(asking(brain)) }
     static func plain(_ error: any Error, for brain: BrainChoice) -> any Error {
         switch error {
         case BrainError.unreachable: brain.program.map { NotRunning($0.name) } ?? error

@@ -26,8 +26,8 @@ public struct HandsConfig: Codable, Equatable, Sendable {
 
     /// Adds what we know about a server and a model to what the person chose.
     public static func provider(name: String, address: String, model: String, key: ProviderConfig.KeySource?, usdPerTask: Double, usdPerDay: Double,
-                                info: ModelInfo? = nil, privateOnly: Bool = true) -> ProviderConfig {
-        .known(name: name, address: address, model: model, key: key, usdPerTask: usdPerTask, usdPerDay: usdPerDay, info: info, privateOnly: privateOnly)
+                                info: ModelInfo? = nil, privateOnly: Bool = true, live: String? = nil) -> ProviderConfig {
+        .known(name: name, address: address, model: model, key: key, usdPerTask: usdPerTask, usdPerDay: usdPerDay, info: info, privateOnly: privateOnly, live: live)
     }
 
     /// Where the app keeps keys that were pasted into it.

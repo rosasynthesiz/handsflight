@@ -66,6 +66,11 @@ namespace HandsFlight
                 if (brain.IsPassedOn) Leaves.Add($"The model \u201C{brain.Model}\u201D does not run on this computer. It runs on somebody else\u2019s computer.");
                 Leaves.Add($"To think, {(brain.IsPassedOn ? thinker : $"{brain.Name} ({host})")} gets what you said or typed{(sees ? ", a picture of the screen in front of you" : "")}, the title of the window, and the names of its buttons and fields with up to 80 letters of what is in them. It also gets what was done so far in the same task.");
                 if (brain.IsOpenRouter) Leaves.Add(brain.PrivateOnly ? "OpenRouter passes this on only to services that keep nothing." : "OpenRouter passes this on to services that may keep it. You can change that on the page \u201CWhich model?\u201D.");
+                if (brain.LiveModel == LiveModel.Same)
+                    Leaves.Add($"You turned on watching live: with each step of a task, {thinker} also gets up to three small pictures of what changed on the screen since the step before. It stops when the task ends, pauses or asks you something.");
+                else if (brain.LiveModel != "")
+                    Leaves.Add($"You turned on watching live: while a task runs, {brain.Name} also gets a picture whenever the screen changes, up to one a second. It stops when the task ends, pauses or asks you something."
+                        + (brain.IsOpenRouter && brain.PrivateOnly ? " \u201COnly services that keep nothing\u201D does not cover live models." : ""));
                 Leaves.Add(simple + (ears.Kind == EarsKind.Off ? "" : $" Talk that might be a request goes to {thinker} as text, to find out if it was meant for HandsFlight.{(sees ? " A picture goes with it only right after you turned the listening on or after a task. A sentence that sounds like a command for a computer, such as \u201Ccheck the mail\u201D, counts as a request, whoever says it." : "")} Turn the listening off when you do not want that."));
             }
             if (ears.Kind == EarsKind.Service) Leaves.Add($"To hear you, {ears.ServiceName} ({ears.Host}) gets the sound, and only sound with a voice in it.");
@@ -87,6 +92,8 @@ namespace HandsFlight
     /// What a service says about a key. `Unknown`: nobody could say, for example without a network.
     enum KeyAnswer { Good, Refused, Untold, Unknown }
     enum ModelList { Loading, Ready, Empty, Closed, Failed }
+    /// Whether the chosen live model answers.
+    enum LiveState { Unknown, Checking, Ready, Trouble }
     enum Need { Get, Open, Download }
     enum Show { Quick, Free, All }
     enum Trial { None, Running, Works, Failed }
@@ -100,14 +107,21 @@ namespace HandsFlight
     /// What Setup needs from the computer and from the core.
     interface ISetupHelper
     {
-        /// `models` of the wire: the answer, or the sentence of the error.
-        void Models(Obj provider, Action<List<ModelInfo>?, string?> answer);
+        /// `models` of the wire: the models and the live ones, or the sentence of the error.
+        void Models(Obj provider, Action<List<ModelInfo>?, List<LiveModel>, string?> answer);
+        /// `checkLive` of the wire.
+        void CheckLive(Obj provider, Action<string?> answer);
         /// `check` of the wire.
         void Check(Obj provider, Action<string?> answer);
         /// `checkKey` of the wire: the answer, the US dollars left if the service says so, and why nobody could say.
         void CheckKey(Obj provider, Action<KeyAnswer, double?, string> answer);
         /// `checkEars` of the wire.
         void CheckEars(Obj ears, Action<string?> answer);
+        /// `jobs` of the wire: the remembered tasks, or a sentence for the person.
+        void Jobs(Action<List<Job>?, string?> answer);
+        /// `removeJob` and `removeJobs` of the wire: null when it is done.
+        void RemoveJob(string id, Action<string?> answer);
+        void RemoveJobs(Action<string?> answer);
         bool ProgramIsHere(LocalProgram p);
         bool ProgramRuns(LocalProgram p);
         /// Calls back only when it runs, and never makes the window wait.
@@ -131,7 +145,7 @@ namespace HandsFlight
     sealed class SetupModel
     {
         /// Plain pages beside the steps.
-        public enum Page { None, Privacy, Shortcuts, Notice }
+        public enum Page { None, Privacy, Shortcuts, Notice, Jobs }
         public enum Slot { Listen, Type, Stop }
 
         readonly Store store;
@@ -163,6 +177,11 @@ namespace HandsFlight
         public Show Show = Show.Quick;
         public Trial Trial { get; private set; }
         public string TrialError = "";
+        public LiveState Live { get; private set; }
+        public string LiveError = "";
+        List<LiveModel> watchers = new();
+        /// The newest try of a live model. An older answer no longer counts.
+        int watching;
         /// The answer to the last key that was pasted and did not fit.
         string keyError = "", keyErrorFor = "";
         /// What the services said about the saved keys, by the name of the key.
@@ -189,6 +208,15 @@ namespace HandsFlight
         BrainChoice? brainBefore;
         EarsChoice? earsBefore;
         bool isOpen;
+        /// The tasks that run without a model, the newest first. Null until the core has said.
+        public List<Job>? Jobs { get; private set; }
+        /// "Remove all" was clicked once. The second click does it.
+        public bool AsksToForgetAll { get; private set; }
+        /// Why the list could not be read, or one of them not removed.
+        public string JobNote { get; private set; } = "";
+        /// The window was opened for a side page alone, and closes with it.
+        bool asideOnly;
+        int listed;
 
         public SetupModel(Store store, ISetupHelper helper)
         {
@@ -198,7 +226,7 @@ namespace HandsFlight
             UsesCloud = !store.Brain.IsLocal;
         }
 
-        static string Mark(BrainChoice b) => string.Join("|", b.Address, b.Model, b.UsdPerTask, b.UsdPerDay, b.PrivateOnly);
+        static string Mark(BrainChoice b) => string.Join("|", b.Address, b.Model, b.UsdPerTask, b.UsdPerDay, b.PrivateOnly, b.LiveModel);
         static string Mark(EarsChoice e) => string.Join("|", e.Kind, e.Address, e.Model, e.Language);
         /// Changes when the next session needs to be a new one.
         public string Marked => Mark(Brain) + "|" + Mark(Ears) + "|" + store.HasKey(Brain.KeyName) + store.HasKey(Ears.KeyName);
@@ -211,9 +239,59 @@ namespace HandsFlight
 
         // MARK: opening and closing
 
+        /// Call before the window is shown: only the list of remembered tasks.
+        public void OpenJobs()
+        {
+            // Somebody in the middle of Setup goes on there afterwards.
+            var alone = !isOpen || asideOnly;
+            if (!isOpen) Open();
+            asideOnly = alone;
+            Jobs = null;
+            JobNote = "";
+            AsksToForgetAll = false;
+            Aside = Page.Jobs;
+            LoadJobs();
+        }
+
+        void LoadJobs()
+        {
+            var mine = ++listed;
+            helper.Jobs((found, error) =>
+            {
+                if (mine != listed) return;
+                if (found != null) Jobs = found; else JobNote = error ?? "";
+                Changed();
+            });
+        }
+
+        public void Forget(Job job) => helper.RemoveJob(job.Id, Removed);
+
+        public void ForgetAllJobs()
+        {
+            if (!AsksToForgetAll) { AsksToForgetAll = true; Changed(); return; }
+            AsksToForgetAll = false;
+            helper.RemoveJobs(Removed);
+        }
+
+        void Removed(string? error)
+        {
+            JobNote = error ?? "";
+            AsksToForgetAll = false;
+            LoadJobs();
+        }
+
+        /// "Done" on a side page.
+        public void CloseAside()
+        {
+            if (Aside == Page.Notice) Aside = Page.Privacy;
+            else if (asideOnly) Finished();
+            else Aside = Page.None;
+        }
+
         public void Open(SetupStep? page = null, string why = "")
         {
             aside = Page.None;
+            asideOnly = false;
             Why = why;
             if (!isOpen)
             {
@@ -365,6 +443,7 @@ namespace HandsFlight
             UsesCloud = wanted;
             typesAddress = false;
             List = ModelList.Loading;
+            Live = LiveState.Unknown;
             Touched();
             JudgeKey();
         }
@@ -378,7 +457,9 @@ namespace HandsFlight
                 Brain.Address = p.Address;
                 Brain.Model = p == LocalProgram.Ollama ? BrainChoice.FirstModel : "";
                 Brain.Info = null;
+                Brain.LiveModel = "";
                 List = ModelList.Loading;
+                Live = LiveState.Unknown;
             }
             Touched();
         }
@@ -392,8 +473,10 @@ namespace HandsFlight
             if (text == Brain.Address) return;
             Brain.Address = text;
             Brain.Info = null;
+            Brain.LiveModel = "";
             List = ModelList.Loading;
             Trial = Trial.None;
+            Live = LiveState.Unknown;
             store.Save();
         }
 
@@ -500,9 +583,10 @@ namespace HandsFlight
             if (!quietly) { List = ModelList.Loading; Changed(); }
             var mine = ++asked;
             var address = Brain.Address;
-            helper.Models(Provider(), (found, error) =>
+            helper.Models(Provider(), (found, live, error) =>
             {
                 if (mine != asked || address != Brain.Address) return;
+                watchers = live;
                 Got(found, error);
             });
         }
@@ -534,6 +618,7 @@ namespace HandsFlight
         {
             Brain.Model = m.Id;
             Brain.Info = Brain.IsLocal ? null : m;
+            if (!m.SeesPictures && Brain.LiveModel == LiveModel.Same) Brain.LiveModel = "";
             Trial = Trial.None;
             Touched();
         }
@@ -581,6 +666,44 @@ namespace HandsFlight
                 return parts.Count == 0 ? "Sees the screen and answers at once." : string.Join(" ", parts);
             }
         }
+
+        // MARK: watching live
+
+        /// The model that does the steps, when it sees pictures, and the live ones that some services have. None until the list is there.
+        public List<LiveModel> LiveModels => List == ModelList.Ready ? watchers.Where(m => m.Id != LiveModel.Same || Brain.Info?.SeesPictures != false).ToList() : new();
+
+        /// Null turns it off.
+        public void WatchWith(string? id)
+        {
+            Brain.LiveModel = id ?? "";
+            Live = id == null ? LiveState.Unknown : LiveState.Checking;
+            // An answer about the model is about the choices as they were.
+            Trial = Trial.None;
+            var mine = ++watching;
+            Touched();
+            if (id == null) return;
+            var address = Brain.Address;
+            helper.CheckLive(Provider(), error =>
+            {
+                // Another choice came in between.
+                if (mine != watching || Brain.LiveModel != id || Brain.Address != address) return;
+                Live = error == null ? LiveState.Ready : LiveState.Trouble;
+                LiveError = SetupWords.Here(error ?? "");
+                Changed();
+            });
+        }
+
+        /// What the live model means for the person, or why it does not work. Null while it is off.
+        public string? LiveWords => Brain.LiveModel == "" ? null
+            : Brain.LiveModel == LiveModel.Same ? "With each step it also gets up to three small pictures of what changed. " + (Brain.IsLocal && !Brain.IsPassedOn ? "A step may take a little longer." : "Each one counts toward your limits.")
+            : Live switch
+        {
+            LiveState.Checking => "Trying the live model.",
+            LiveState.Trouble => LiveError,
+            _ => (Live == LiveState.Ready ? "The live model is ready. " : "") + "It gets up to one picture a second, and each one counts toward your limits."
+                + (Brain.IsOpenRouter && Brain.PrivateOnly ? " \u201COnly services that keep nothing\u201D does not cover live models." : "")
+                + (Brain.Address.Contains("generativelanguage.googleapis.com") ? " With a free key, Google may use what it gets to improve its products." : ""),
+        };
 
         // MARK: the first model
 

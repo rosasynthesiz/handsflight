@@ -24,6 +24,7 @@ public struct SetupView: View {
                 case .privacy: PrivacyPage(brain: model.brain, ears: model.ears.choice, notice: model.showNotice)
                 case .notice: NoticePage(text: model.notice ?? "")
                 case .shortcuts: ShortcutsPage(model: model)
+                case .jobs: JobsPage(model: model)
                 case nil: page
                 }
             }
@@ -73,8 +74,11 @@ public struct SetupView: View {
     @ViewBuilder private var footer: some View {
         HStack(spacing: 20) {
             if model.aside != nil {
+                if model.aside == .jobs, model.jobs.count > 1 {
+                    Button(model.asksToForgetAll ? "Yes, remove all \(model.jobs.count)" : "Remove all") { model.forgetAllJobs() }.buttonStyle(QuietButton())
+                }
                 Spacer()
-                Button("Done") { model.aside = model.aside == .notice ? .privacy : nil }.buttonStyle(MainButton()).keyboardShortcut(.defaultAction)
+                Button("Done") { model.closeAside() }.buttonStyle(MainButton()).keyboardShortcut(.defaultAction)
             } else {
                 if model.step == .welcome {
                     Button("Privacy") { model.aside = .privacy }.buttonStyle(QuietButton())

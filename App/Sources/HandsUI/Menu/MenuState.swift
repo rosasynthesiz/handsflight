@@ -5,7 +5,7 @@ import SwiftUI
 /// The menu for one snapshot: which lines it has and which of them can be used.
 public struct MenuState: Equatable, Sendable {
     public enum Item: String, CaseIterable, Sendable {
-        case listen, silence, pause, resume, stop, type, ears, model, setup, quit
+        case listen, silence, pause, resume, remember, stop, type, jobs, ears, model, setup, quit
     }
     public var title: String
     public var items: [Item]
@@ -32,9 +32,10 @@ public struct MenuState: Equatable, Sendable {
         if running, s.usd >= 0.001 { title += ", $" + String(format: "%.3f", s.usd) }
         items = s.opening && !running ? [.silence] : [.off, .failed].contains(s.phase) || (s.deaf && !running) ? [.listen] : [s.phase == .paused ? .resume : .pause, s.deaf ? .listen : .silence]
         if s.canGoOn, s.phase == .idle { items.removeAll { $0 == .pause }; items.insert(.resume, at: 0) }
+        if s.canRemember, s.phase == .idle { items.insert(.remember, at: 0) }
         if running { items.insert(.stop, at: 0) }
         if typesOnly { items.removeAll { $0 == .listen || $0 == .silence } }
-        items += [.type, .ears, .model, .setup, .quit]
+        items += [.type, .jobs, .ears, .model, .setup, .quit]
     }
 }
 

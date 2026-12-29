@@ -11,6 +11,8 @@ public final class PretendShell: SessionControl, @unchecked Sendable {
         /// A speech service. The core then hears sound from `mic` instead of being told the words.
         public var speech: String?
         public var privateApps: [String] = []
+        /// The model is shown the screen as it changes, over a line that stays open.
+        public var live = false
         /// Kinds of questions that get no answer.
         public var mute: Set<String> = []
         public var program = Child.core()
@@ -20,7 +22,8 @@ public final class PretendShell: SessionControl, @unchecked Sendable {
     }
 
     public let child: Child, wire: Wire, mic: PretendMic
-    private let desk: Desk, model: PretendModel, options: Options, person: SimPerson, ears: SimEars
+    public let model: PretendModel
+    private let desk: Desk, options: Options, person: SimPerson, ears: SimEars
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("handsflight-practice-" + UUID().uuidString)
     private let out = Broadcast<SessionSnapshot>(keep: 64)
     /// Guards the rest, and is held while an event is done: a stop comes before it or after it.
@@ -55,7 +58,9 @@ public final class PretendShell: SessionControl, @unchecked Sendable {
         mic = PretendMic(wire)
         wire.start({ [weak self] in self?.take($0) }, end: { [weak self] _ in self?.gone() })
         wire.send("hello", ["wire": 1, "version": "0.1.0"])
-        wire.send("settings", ["provider": ["name": "Practice", "baseURL": model.url, "model": "practice", "keyName": "PRACTICE_KEY"],
+        var provider = ["name": "Practice", "baseURL": model.url, "model": "practice", "keyName": "PRACTICE_KEY"]
+        if options.live { provider["live"] = "practice-live" }
+        wire.send("settings", ["provider": provider,
                                "ears": options.speech.map { ["kind": "service", "baseURL": $0, "model": "speech", "keyName": "PRACTICE_KEY"] } ?? ["kind": "words"],
                                "confirmSeconds": 20, "privateApps": options.privateApps, "ownShortcuts": ["ctrl+alt+space"], "folder": folder.path])
     }
@@ -164,6 +169,7 @@ public final class PretendShell: SessionControl, @unchecked Sendable {
             UUID(uuidString: n.text("id")).map { .init(id: $0, n.text("kind") == "answer" ? .answer : .question, n.text("text"), heard: n.text("heard"), place: n.area("area")) }
         }
         s.wantsSilence = f.isOn("wantsSilence"); s.deaf = f.isOn("deaf"); s.opening = f.isOn("opening"); s.silent = f.isOn("silent"); s.canGoOn = f.isOn("canGoOn")
+        s.canRemember = f.isOn("canRemember"); s.fromMemory = f.isOn("fromMemory")
         return s
     }
 
@@ -216,6 +222,7 @@ public final class PretendShell: SessionControl, @unchecked Sendable {
     public func stopNow() { stop("button") }
     public func pause() { wire.send("do", ["what": "pause"]) }
     public func resume() { wire.send("do", ["what": "resume"]) }
+    public func remember() { wire.send("do", ["what": "remember"]) }
     public func answer(_ yes: Bool, to question: UUID) { wire.send("do", Fields.filled(["what": "answer", "question": question.uuidString, "yes": yes])) }
     public func submit(_ text: String, byHand: Bool = true) { wire.send("do", ["what": "submit", "text": text, "byHand": byHand]) }
 

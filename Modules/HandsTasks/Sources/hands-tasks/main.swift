@@ -13,9 +13,14 @@ let os: OS = args.contains("--windows") ? .windows : args.contains("--mac") ? .m
 args.removeAll { ["--late", "--windows", "--mac"].contains($0) }
 let apps = ["Safari", "Mail", "Notes", "Calendar", "Music", "Finder", "Google Chrome", "System Settings", "Messages", "Photos", "Terminal", "TextEdit"]
 
-exit(await OS.$here.withValue(os) { await BenchCLI.run(args) { p in
+let jobs = FileManager.default.temporaryDirectory.appendingPathComponent("hands-tasks-" + UUID().uuidString)
+let code = await OS.$here.withValue(os) { await BenchCLI.run(args) { p in
     var c = LoopConfig()
     if isLate { c.attentionSeconds = 0; c.correctionSeconds = 0 }
-    return HandsLoop(parts: Parts(eyes: p.screen, map: p.map, motor: p.motor, person: p.input, ears: p.ears, brain: p.brain,
-                                  reflex: CommandReflex(apps: apps), gate: SafetyGate(ownBundleID: "io.github.handsflight.HandsFlight")), config: c)
-} })
+    var parts = Parts(eyes: p.screen, map: p.map, motor: p.motor, person: p.input, ears: p.ears, brain: p.brain,
+                      reflex: CommandReflex(apps: apps), gate: SafetyGate(ownBundleID: "io.github.handsflight.HandsFlight"))
+    parts.jobs = JobFile(file: jobs.appendingPathComponent(UUID().uuidString + ".json"))
+    return HandsLoop(parts: parts, config: c)
+} }
+try? FileManager.default.removeItem(at: jobs)
+exit(code)

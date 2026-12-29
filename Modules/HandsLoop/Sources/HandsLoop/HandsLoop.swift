@@ -26,6 +26,9 @@ public final class HandsLoop: SessionControl, @unchecked Sendable {
         /// The ears listen now, or could not start and why. The answer is false when that leaves nothing to do for this session.
         case heardOpen(String?, first: Bool, CheckedContinuation<Bool, Never>)
         case close(CheckedContinuation<Task<Void, Never>?, Never>)
+        case remember
+        /// The last step of the task that ended then was looked at.
+        case learned(Double)
     }
     /// `pause`: the person asked for it. `takeover`: they used the mouse or the keyboard.
     enum Why: Equatable, Sendable {
@@ -74,6 +77,9 @@ public final class HandsLoop: SessionControl, @unchecked Sendable {
     var last: (work: Work, end: String, at: Double, wasStopped: Bool)?
     /// What a stop or our own end left unfinished. Only the person's words or the play button take it up.
     var left: (work: Work, at: Double)? { didSet { board.update { [can = left != nil] in $0.canGoOn = can } } }
+    /// The last task, for "remember that".
+    var lesson: Lesson? { didSet { board.update { [can = lesson?.job != nil] in $0.canRemember = can } } }
+    var lastDone: Work?
     var utterance = -1, ignoreThrough = -1
     /// When the voice of each of the last utterances began, and when the person last pressed Stop.
     var voices: [Int: Double] = [:], stoppedAt = 0.0
@@ -192,6 +198,7 @@ public final class HandsLoop: SessionControl, @unchecked Sendable {
             catch { throw Trouble(Runner.plain(error, or: "I can't notice your keyboard and mouse yet. Please turn listening on again.")) }
             spawn { [weak self] in for await e in s { self?.person(e) } }
         }
+        if let watching = parts.watching, isRunning { spawn { [board] in for await on in watching { board.update { $0.watching = on } } } }
         // Shut down while starting: nothing may be watched or heard after that.
         if !isRunning { throw CancellationError() }
     }
@@ -225,6 +232,7 @@ public final class HandsLoop: SessionControl, @unchecked Sendable {
         _ = await close()
         if isRunning { board.update { $0.phase = .failed; $0.problem = why; $0.opening = false } }
         parts.person?.stop()
+        parts.brain.close()
         await deafen()
         await parts.eyes.stop()
     }
@@ -254,6 +262,7 @@ public final class HandsLoop: SessionControl, @unchecked Sendable {
         // Before waiting for the run: an action that hangs must not keep the microphone open.
         await deafen()
         await run?.value
+        parts.brain.close()
         await parts.eyes.stop()
         post.finish()
         let (t, last) = lock.withLock { defer { tasks = [] }; return (tasks, reader) }
@@ -267,6 +276,7 @@ public final class HandsLoop: SessionControl, @unchecked Sendable {
     public func pause() { gateSwitch.cut(); post.yield(.cut(.pause, Mono.now)) }
     public func resume() { grace(); post.yield(.resume(gateSwitch.now)) }
     public func answer(_ yes: Bool, to q: UUID) { grace(); post.yield(.answer(yes, q)) }
+    public func remember() { grace(); post.yield(.remember) }
     public func submit(_ text: String, byHand: Bool) { grace(); post.yield(.submit(text, gateSwitch.now, byHand: byHand)) }
 
     // MARK: helpers for the outside
@@ -362,6 +372,8 @@ public final class HandsLoop: SessionControl, @unchecked Sendable {
         case .close(let reply): let r = runner; cut(.close); closed = true; reply.resume(returning: r)
         case .dropAsk(let id): settleQuestion(false, id: id, resumePhase: false)
         case .ended(let id, let o): ended(id, o)
+        case .remember: keepLast()
+        case .learned(let at): learned(at)
         }
     }
 
@@ -492,23 +504,27 @@ public final class HandsLoop: SessionControl, @unchecked Sendable {
         guard question == nil, !paused, !waiting, !brainDown, !live || isHeadStart, h.utterance > ignoreThrough else { return }
         guard cfg.headStart, earlyCount < cfg.maxHeadStarts, h.text.split(separator: " ").count >= 2, address(h.text, at: h.time, isFaint: h.isFaint) == .request else { return }
         if let e = early, Words.same(e.text, h.text) { return }
-        if isWhole(h.text) { return }
+        // Nor may a remembered task become one of the model.
+        if isWhole(h.text) || parts.jobs?.begins(with: h.text) == true { return }
         startHeadStart(h, epoch, script: nil)
     }
     /// The words so far are a simple command with nothing after it.
     private func isWhole(_ text: String) -> Bool {
-        if case .act = parts.reflex.match(text, isFinal: true, map: nil) { true } else { false }
+        switch parts.reflex.match(text, isFinal: true, map: nil) {
+        case .act, .control(.remember), .control(.forget): true
+        default: false
+        }
     }
 
     /// Runs with a permit that lets only easy-to-undo actions through.
     private func startHeadStart(_ h: Heard, _ epoch: Int, script: [Action]?) {
-        let done = isHeadStart ? doneSoFar : []
+        let done = isHeadStart ? doneSoFar : [], tape = isHeadStart ? work?.tape : nil
         // All guesses on one utterance and the task they lead to share one money limit.
         if !isHeadStart { newTask() }
         endRun()
         guessOf = h.utterance
         if let script { prepared += script } else { early = (h.text, h.utterance); earlyCount += 1 }
-        let w = Work([Sentence(h.text, at: voices[h.utterance] ?? h.time, end: h.speechEnd, isFaint: h.isFaint, in: parts.map)], history: before() + done, script: script, spent: spentBefore)
+        let w = Work([Sentence(h.text, at: voices[h.utterance] ?? h.time, end: h.speechEnd, isFaint: h.isFaint, in: parts.map)], history: before() + done, script: script, spent: spentBefore, tape: tape ?? Tape(touches: hands.touches))
         work = w
         begin(w, epoch, .safe, script: script)
     }

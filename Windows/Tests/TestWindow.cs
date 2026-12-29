@@ -141,6 +141,8 @@ namespace HandsFlight.Tests
                 case "choose": fruits.SelectedIndex = int.Parse(rest); return "";
                 case "move": Left = int.Parse(rest); return "";
                 case "clear": name.Clear(); notes.Clear(); return "";
+                // As it was at the start.
+                case "reset": name.Clear(); notes.Clear(); remember.Checked = false; fruits.SelectedIndex = 0; colour.SelectedIndex = 0; return "";
                 // Text that comes without a key, as a program puts it in.
                 case "watch": texts.Start(); return "";
                 // What Windows does for the program whose tray icon is clicked.

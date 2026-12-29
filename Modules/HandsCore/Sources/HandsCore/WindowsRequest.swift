@@ -161,7 +161,7 @@ final class WindowsRequest: HTTPTask, @unchecked Sendable {
         }
     }
 
-    private static func reason(_ error: DWORD) -> URLError.Code {
+    static func reason(_ error: DWORD) -> URLError.Code {
         switch error {
         case 12002: .timedOut
         case 12005, 12006: .unsupportedURL
@@ -179,7 +179,7 @@ final class WindowsRequest: HTTPTask, @unchecked Sendable {
 
     // MARK: Windows
 
-    private static let outside = session(4), direct = session(1)
+    static let outside = session(4), direct = session(1)
 
     /// `access`: 4 takes the proxy that is set in Windows, 1 takes none.
     private static func session(_ access: DWORD) -> HINTERNET? {
@@ -190,21 +190,21 @@ final class WindowsRequest: HTTPTask, @unchecked Sendable {
 
     static func isHere(_ host: String) -> Bool { ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host.lowercased()) }
 
-    private static func set(_ handle: HINTERNET, _ option: DWORD, _ value: DWORD) {
+    static func set(_ handle: HINTERNET, _ option: DWORD, _ value: DWORD) {
         var value = value
         _ = http.setOption(handle, option, &value, DWORD(MemoryLayout<DWORD>.size))
     }
 
-    private static func wide<T>(_ s: String, _ body: (UnsafePointer<UInt16>) -> T) -> T { (Array(s.utf16) + [0]).withUnsafeBufferPointer { body($0.baseAddress!) } }
+    static func wide<T>(_ s: String, _ body: (UnsafePointer<UInt16>) -> T) -> T { (Array(s.utf16) + [0]).withUnsafeBufferPointer { body($0.baseAddress!) } }
 
     typealias HINTERNET = UnsafeMutableRawPointer
-    private typealias Text = UnsafePointer<UInt16>
-    private typealias Told = @convention(c) (HINTERNET?, UInt64, DWORD, UnsafeMutableRawPointer?, DWORD) -> Void
+    typealias Text = UnsafePointer<UInt16>
+    typealias Told = @convention(c) (HINTERNET?, UInt64, DWORD, UnsafeMutableRawPointer?, DWORD) -> Void
 
-    private static let http = WinHTTP()
+    static let http = WinHTTP()
 
     /// Swift brings no header for this part of Windows, so the functions are asked for by their names.
-    private struct WinHTTP {
+    struct WinHTTP {
         let open: @convention(c) (Text?, DWORD, Text?, Text?, DWORD) -> HINTERNET?
         let setCallback: @convention(c) (HINTERNET?, Told?, DWORD, UInt64) -> UnsafeMutableRawPointer?
         let connect: @convention(c) (HINTERNET?, Text?, UInt16, DWORD) -> HINTERNET?
@@ -218,6 +218,12 @@ final class WindowsRequest: HTTPTask, @unchecked Sendable {
         let available: @convention(c) (HINTERNET?, UnsafeMutablePointer<DWORD>?) -> Int32
         let read: @convention(c) (HINTERNET?, UnsafeMutableRawPointer?, DWORD, UnsafeMutablePointer<DWORD>?) -> Int32
         let close: @convention(c) (HINTERNET?) -> Int32
+        // For `WindowsLine`.
+        let upgrade: @convention(c) (HINTERNET?, UInt) -> HINTERNET?
+        let sendMessage: @convention(c) (HINTERNET?, DWORD, UnsafeMutableRawPointer?, DWORD) -> DWORD
+        let receiveMessage: @convention(c) (HINTERNET?, UnsafeMutableRawPointer?, DWORD, UnsafeMutablePointer<DWORD>?, UnsafeMutablePointer<DWORD>?) -> DWORD
+        let shutdown: @convention(c) (HINTERNET?, UInt16, UnsafeMutableRawPointer?, DWORD) -> DWORD
+        let closeStatus: @convention(c) (HINTERNET?, UnsafeMutablePointer<UInt16>?, UnsafeMutableRawPointer?, DWORD, UnsafeMutablePointer<DWORD>?) -> DWORD
 
         init() {
             // Only from the folder of Windows. All of them are there since Windows 8.1.
@@ -229,13 +235,15 @@ final class WindowsRequest: HTTPTask, @unchecked Sendable {
             open = named("Open"); setCallback = named("SetStatusCallback"); connect = named("Connect"); openRequest = named("OpenRequest")
             setOption = named("SetOption"); setTimeouts = named("SetTimeouts"); addHeaders = named("AddRequestHeaders"); send = named("SendRequest")
             receive = named("ReceiveResponse"); query = named("QueryHeaders"); available = named("QueryDataAvailable"); read = named("ReadData")
-            close = named("CloseHandle")
+            close = named("CloseHandle"); upgrade = named("WebSocketCompleteUpgrade"); sendMessage = named("WebSocketSend")
+            receiveMessage = named("WebSocketReceive"); shutdown = named("WebSocketShutdown")
+            closeStatus = named("WebSocketQueryCloseStatus")
         }
     }
 }
 
 /// Whether a program listens on this computer.
-private enum LocalPort {
+enum LocalPort {
     private static let ready: Void = { var d = WSADATA(); _ = WSAStartup(0x0202, &d) }()
 
     /// Nil when nobody listens. A server often listens at only one of the two addresses that "localhost" has.

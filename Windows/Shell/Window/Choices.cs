@@ -59,6 +59,14 @@ namespace HandsFlight
         public string? Extra => !SeesPictures ? "no pictures" : AlwaysThinks ? "slower" : null;
     }
 
+    /// A model that is shown the screen as it changes.
+    sealed class LiveModel
+    {
+        /// The model that does the steps watches too. The core has the same word for it.
+        public const string Same = "same";
+        public string Id = "", Name = "";
+    }
+
     /// An amount as people type it. "0.10" and "0,10" are the same everywhere, so that a point never makes ten dollars of ten cents.
     static class Dollars
     {
@@ -78,6 +86,8 @@ namespace HandsFlight
         public double UsdPerTask = 0.10, UsdPerDay = 1.00;
         /// OpenRouter passes a request on to one of many services. True: only to those that keep nothing.
         public bool PrivateOnly = true;
+        /// Watches the screen while a task runs. "": off, and the model above gets one picture for each step.
+        public string LiveModel = "";
 
         public static BrainChoice Cloud() => new() { Address = CloudAddress, Model = "" };
         public BrainChoice Copy() => (BrainChoice)MemberwiseClone();
@@ -102,7 +112,7 @@ namespace HandsFlight
         {
             if (Url == null || Model == "") return null;
             var o = new Obj { ["name"] = Name, ["baseURL"] = Address.Trim(), ["model"] = Model, ["taskLimitUSD"] = UsdPerTask, ["dailyLimitUSD"] = UsdPerDay };
-            o.Put("keyName", hasKey || NeedsKey ? KeyName : "").Put("mayKeep", !PrivateOnly);
+            o.Put("keyName", hasKey || NeedsKey ? KeyName : "").Put("mayKeep", !PrivateOnly).Put("live", LiveModel);
             if (Info != null && Info.Id == Model) o.Set("info", Info.Raw);
             return o;
         }
@@ -110,7 +120,7 @@ namespace HandsFlight
         public static BrainChoice? Of(Obj p)
         {
             if (p.Text("baseURL") == "") return null;
-            var b = new BrainChoice { Address = p.Text("baseURL"), Model = p.Text("model"), PrivateOnly = !p.Flag("mayKeep") };
+            var b = new BrainChoice { Address = p.Text("baseURL"), Model = p.Text("model"), PrivateOnly = !p.Flag("mayKeep"), LiveModel = p.Text("live") };
             b.UsdPerTask = p.Number("taskLimitUSD") ?? b.UsdPerTask;
             b.UsdPerDay = p.Number("dailyLimitUSD") ?? b.UsdPerDay;
             if (p.TryGetValue("info", out var i) && i is Obj info) b.Info = new ModelInfo(info);
@@ -300,7 +310,7 @@ namespace HandsFlight
 
         Obj Own()
         {
-            var brain = Brain.Provider(false) ?? new Obj { ["baseURL"] = Brain.Address, ["model"] = Brain.Model, ["taskLimitUSD"] = Brain.UsdPerTask, ["dailyLimitUSD"] = Brain.UsdPerDay };
+            var brain = Brain.Provider(false) ?? new Obj { ["baseURL"] = Brain.Address, ["model"] = Brain.Model, ["taskLimitUSD"] = Brain.UsdPerTask, ["dailyLimitUSD"] = Brain.UsdPerDay }.Put("live", Brain.LiveModel);
             var o = new Obj
             {
                 ["brain"] = brain, ["ears"] = Ears.Told(false), ["listenKey"] = Listen.Text, ["typeKey"] = TypeKey.Text, ["stopKey"] = Stop.Text, ["step"] = Step.ToString(),

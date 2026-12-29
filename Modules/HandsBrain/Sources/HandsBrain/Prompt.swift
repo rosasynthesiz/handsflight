@@ -9,7 +9,7 @@ import ImageIO
 
 enum Prompt {
     /// Never changes during a session, so the provider can cache it.
-    static func system(_ coordinates: ProviderConfig.Coordinates) -> String {
+    static func system(_ coordinates: ProviderConfig.Coordinates, live: LiveModel.Way? = nil) -> String {
         let target = switch coordinates {
         case .pixels: "T is a control number, or X Y in picture pixels from the top left."
         case .norm1000: "T is a control number, or X Y on a 0-1000 scale of the picture from the top left."
@@ -21,8 +21,13 @@ enum Prompt {
         watch color #RRGGBB X Y W H click|tell xN
         """
         let (computer, keys) = OS.here == .windows ? ("Windows computer", "key ctrl+s   (also return, esc, tab, down, win)") : ("Mac", "key cmd+s   (also return, esc, tab, down)")
+        let watching = switch live {
+        case nil: ""
+        case .steps, .pictures: " You watch the screen live: pictures with a time show how it changed since your last answer. Give places only in the last picture, which is the screen now."
+        case .video: " You watch the screen live. Answer only by calling act with the action lines. Never speak."
+        }
         return """
-        You operate a \(computer). Reply only with action lines, one per line, nothing else.
+        You operate a \(computer). Reply only with action lines, one per line, nothing else.\(watching)
         click T
         rclick T
         dclick T

@@ -90,6 +90,9 @@ enum Words {
     static let no = phrases("no,nope,no no,illa,illai,இல்லை,இல்ல,venda,vendam,vena,venam,வேண்டாம்,வேணாம்,நோ,cancel,cancel pannu").union(whole("nein,nein nein,non,non non,não,não não,нет,нет нет,ні,nie,hayır,nej,nahi,nahi nahi,नहीं,नहीं नहीं,ne,nee,nem,όχι,לא,لا,不要,不对,不對,不是,いいえ,だめ,ダメ,違う,아니,아니요,안돼,안 돼,không,không phải,ไม่,ไม่ใช่,jangan"))
     static let sleep = phrases("stop listening,stop listening pannu,listening stop,listening stop pannu,listening off,listening off pannu,mic off,mic off pannu,turn off the mic,turn off mic,turn the mic off,switch off the mic,mic stop,mic stop pannu,ஸ்டாப் லிசனிங்,லிசனிங் ஸ்டாப்,லிசனிங் ஸ்டாப் பண்ணு,லிசனிங் நிறுத்து,லிசனிங் ஆஃப்,லிசனிங் ஆஃப் பண்ணு,மைக் ஆஃப்,மைக் ஆஃப் பண்ணு,மைக் நிறுத்து,கேட்பதை நிறுத்து,கேக்கறத நிறுத்து")
     static let undo = phrases("undo,undo pannu,undo that,undo it,அன்டூ,அன்டூ பண்ணு")
+    /// Few and exact: "remember that I have a meeting" is for the model.
+    static let remember = phrases("remember that,remember this,remember this task,remember how you did that")
+    static let forget = phrases("forget that")
 
     static let negation = set("dont not never venda vendam vena venam pannatha pannadha pannadhe வேண்டாம் வேணாம் பண்ணாத பண்ணாதே")
     static let joiner = set("and then apparam appuram அப்புறம் மற்றும்")

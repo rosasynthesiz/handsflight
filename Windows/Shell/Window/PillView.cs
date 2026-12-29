@@ -155,6 +155,19 @@ namespace HandsFlight
                     var text = Letters.Lay(left, TextSize.Small, 0, quiet, FontWeights.Normal);
                     g.DrawText(text, new Point(x + width + PillLayout.TimeLeftWidth - text.WidthIncludingTrailingWhitespace, y + (lines - 1) * line + (line - TextSize.Small.Line) / 2));
                 }
+                else if (s.Watched)
+                {
+                    var mark = PillLayout.LiveMark(s);
+                    var text = Letters.Lay("Live", TextSize.Small, 0, quiet, FontWeights.Normal);
+                    var left = mark.Right - text.WidthIncludingTrailingWhitespace;
+                    g.DrawText(text, new Point(left, mark.MidY - TextSize.Small.Line / 2));
+                    g.DrawEllipse(Ink.Paint(PillColours.Now.Accent), null, new Point(left - 8, mark.MidY), 3, 3);
+                }
+                else if (s.Receipt != "")
+                {
+                    var text = Letters.Lay(s.Receipt, TextSize.Small, 0, quiet, FontWeights.Normal);
+                    g.DrawText(text, new Point(x + width + PillLayout.ReceiptWidth(s.Receipt) - text.WidthIncludingTrailingWhitespace, y + (lines - 1) * line + (line - TextSize.Small.Line) / 2));
+                }
             }
 
             /// The pill's edge says the same as the five marks, large enough to catch from the corner of an eye.
@@ -194,6 +207,8 @@ namespace HandsFlight
                 // The "!" belongs to the whole message, so it stands in the middle of its lines.
                 if (s.Mode == PillMode.Problem && !s.IsCompact) y -= PillLayout.Lift(s) + TextSize.Body.Line / 2 * (PillLayout.Lines(s) - 1);
                 DrawMarks(g, v.motion, t, v.level(t), x - side / 2, y - side / 2, side, colours.Ink_, colours.Accent);
+                // No room for the word, but it always shows.
+                if (s.IsCompact && s.Watched) g.DrawEllipse(Ink.Paint(colours.Accent), null, new Point(grip.MidX + 17, y - 11), 3, 3);
             }
 
             void Control(DrawingContext g, PillState s, PillControl c, PillColours colours, Color quiet)
@@ -242,6 +257,19 @@ namespace HandsFlight
                             p.LineTo(new Point(centre.X - 4, centre.Y + 6.5), true, false);
                         }
                         g.DrawGeometry(Ink.Paint(ink), null, triangle);
+                        break;
+                    case PillControl.Remember:
+                        Disc(0.14);
+                        var bookmark = new StreamGeometry();
+                        using (var p = bookmark.Open())
+                        {
+                            p.BeginFigure(new Point(centre.X - 4.5, centre.Y - 6), false, true);
+                            p.LineTo(new Point(centre.X + 4.5, centre.Y - 6), true, false);
+                            p.LineTo(new Point(centre.X + 4.5, centre.Y + 6), true, false);
+                            p.LineTo(new Point(centre.X, centre.Y + 2.5), true, false);
+                            p.LineTo(new Point(centre.X - 4.5, centre.Y + 6), true, false);
+                        }
+                        g.DrawGeometry(null, new Pen(Ink.Paint(ink), 1.5) { LineJoin = PenLineJoin.Round }, bookmark);
                         break;
                     case PillControl.Yes:
                         g.DrawRoundedRectangle(Ink.Paint(colours.Accent, v.Hovered == c ? 1 : 0.94), null, r, slot, slot);

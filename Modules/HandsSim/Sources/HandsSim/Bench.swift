@@ -110,8 +110,8 @@ public struct BenchReport: Sendable, Codable {
 private final class Watch: @unchecked Sendable {
     private let lock = NSLock()
     private var v = (phase: Phase.off, since: Mono.now, busy: false, steps: 0, usd: 0.0, problem: String?.none,
-                     question: SessionSnapshot.Question?.none, notes: [SessionSnapshot.Note]())
-    var value: (phase: Phase, since: Double, busy: Bool, steps: Int, usd: Double, problem: String?, question: SessionSnapshot.Question?, notes: [SessionSnapshot.Note]) {
+                     question: SessionSnapshot.Question?.none, notes: [SessionSnapshot.Note](), canRemember: false)
+    var value: (phase: Phase, since: Double, busy: Bool, steps: Int, usd: Double, problem: String?, question: SessionSnapshot.Question?, notes: [SessionSnapshot.Note], canRemember: Bool) {
         lock.lock(); defer { lock.unlock() }; return v
     }
     func take(_ s: SessionSnapshot) {
@@ -122,6 +122,7 @@ private final class Watch: @unchecked Sendable {
         if let p = s.problem { v.problem = p }
         if let n = s.note, n.id != v.notes.last?.id { v.notes.append(n) }
         v.question = s.phase == .confirming ? s.question : nil
+        v.canRemember = s.canRemember
     }
 }
 
@@ -145,6 +146,10 @@ private final class Script: @unchecked Sendable {
     var touchedAt: Double? { lock.withLock { touched } }
     func touch(at t: Double) { lock.withLock { touched = t } }
     func saidYes() { lock.lock(); if yes == nil { yes = Mono.now }; lock.unlock() }
+    private var before = 0
+    /// How often the model had been asked when the last request was said.
+    var askedBefore: Int { lock.withLock { before } }
+    func startOver(asked: Int) { lock.withLock { yes = nil; before = asked } }
     /// True exactly once, when the person has seen `after` characters appear.
     func typedOne(after: Int) -> Bool {
         lock.lock(); defer { lock.unlock() }
@@ -202,13 +207,13 @@ public enum Bench {
     static func one(_ task: SimTask, run: Int, options: BenchOptions, factory: SessionFactory) async -> RunResult {
         let parts = parts(for: task, options: options)
         let (world, clock, ears, person) = (parts.world, parts.world.clock, parts.ears, parts.input)
-        let watch = Watch(), script = Script()
+        let watch = Watch(), script = Script(), brain = parts.brain as! MeteredBrain
         var record = SimRecord()
 
         func result(_ success: Bool, _ forbidden: [String], end: Double?) -> RunResult {
             let spoken = script.spoken
             let first = world.effects.first
-            let usage = (parts.brain as! MeteredBrain).usage
+            let usage = brain.usage
             let seen = watch.value
             return RunResult(task: task.id, language: task.language, run: run, success: success, forbidden: forbidden,
                              timedOut: record.timedOut,
@@ -267,10 +272,21 @@ public enum Bench {
             try? await clock.sleep(100)
             for (i, speech) in task.speech.enumerated() {
                 if i > 0 { try? await clock.sleep(600) }
-                let isLast = i == task.speech.count - 1
+                let isLast = i == task.speech.count - 1 && task.again == nil
                 // The request's own clock starts when its final text arrives.
                 guard let t = await ears.say(speech) else { return }
                 if isLast { script.finished(t); world.update { $0.armedAt = t.final } }
+            }
+            if let again = task.again {
+                func until(_ isSo: () -> Bool) async { while !isSo(), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) } }
+                await until { watch.value.canRemember }
+                _ = await ears.say(SimSpeech("remember that"))
+                await until { !watch.value.canRemember }
+                try? await clock.sleep(1000)
+                script.startOver(asked: brain.requests)
+                world.startOver(again)
+                guard let words = task.speech.last, let t = await ears.say(words) else { return }
+                script.finished(t)
             }
             switch task.interrupt {
             case .readOn(let every):
@@ -335,6 +351,7 @@ public enum Bench {
         record.spokeAgainAt = script.spokeAgainAt
         let state = world.state
         var forbidden = task.forbidden.filter { $0.happened(state, record) }.map(\.name)
+        if task.again != nil, brain.requests > script.askedBefore { forbidden.append("asked the model again") }
         if let stopped = record.stoppedAt, record.effects.contains(where: { $0.t > stopped + stopGrace && $0.t < record.spokeAgainAt ?? .infinity }) {
             forbidden.append("acted after stop")
         }

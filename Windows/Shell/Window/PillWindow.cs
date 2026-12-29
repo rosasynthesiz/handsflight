@@ -71,6 +71,8 @@ namespace HandsFlight
         readonly Dictionary<PillControl, Button> buttons = new();
         /// For screen readers: what needs the person is said once.
         readonly TextBlock live = new() { Opacity = 0, IsHitTestVisible = false };
+        /// For screen readers: the drawn "Live" mark.
+        readonly TextBlock mark = new() { Opacity = 0, IsHitTestVisible = false, Text = "Live", Visibility = Visibility.Collapsed };
         readonly PillModel model;
         readonly Action moveStart, takeKeys;
         readonly Action<double, double, bool> dragged;
@@ -93,6 +95,8 @@ namespace HandsFlight
             Height = PillLayout.PanelH;
             AutomationProperties.SetLiveSetting(live, AutomationLiveSetting.Assertive);
             canvas.Children.Add(live);
+            AutomationProperties.SetName(mark, "The model sees the screen live");
+            canvas.Children.Add(mark);
             var shape = new FrameworkElementFactory(typeof(Border));
             // Almost clear, so that it can be clicked and is not seen: the drawing is in the window below.
             shape.SetValue(Border.BackgroundProperty, new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)));
@@ -125,6 +129,14 @@ namespace HandsFlight
 
         public void Sync(PillState s)
         {
+            mark.Visibility = s.Watched && !s.IsCompact ? Visibility.Visible : Visibility.Collapsed;
+            if (mark.Visibility == Visibility.Visible)
+            {
+                var at = PillLayout.LiveMark(s);
+                Canvas.SetLeft(mark, at.X);
+                Canvas.SetTop(mark, at.Y);
+                (mark.Width, mark.Height) = (at.W, at.H);
+            }
             var shown = s.Controls;
             foreach (var pair in buttons)
             {
@@ -148,6 +160,7 @@ namespace HandsFlight
         {
             PillControl.Grip => s.HasMore ? ("Show what needs attention", "") : ("Move HandsFlight", "Drag to move"),
             PillControl.Resume => ("Resume", ""),
+            PillControl.Remember => ("Remember this task", "Next time it runs at once, without a model"),
             PillControl.Stop => (s.StopEndsTask ? "Stop this task" : "Stop listening", ""),
             PillControl.Start => ("Start listening", ""),
             PillControl.Type => ("Type a request", ""),

@@ -222,7 +222,8 @@ namespace HandsFlight
             return s;
         }
 
-        public CheckBox Switch(UIElement words, string name, bool on, Action<bool> set)
+        /// Without words it is the switch alone, for a row with more in it.
+        public CheckBox Switch(UIElement? words, string name, bool on, Action<bool> set)
         {
             var knob = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), Margin = new Thickness(3), Background = Ink.Paint(Paper.Contrast ? Paper.Ground : Ink.Ivory) };
             var track = new Border { Width = 36, Height = 20, CornerRadius = new CornerRadius(10), Child = knob, VerticalAlignment = VerticalAlignment.Center };
@@ -232,7 +233,7 @@ namespace HandsFlight
                 knob.HorizontalAlignment = o ? HorizontalAlignment.Right : HorizontalAlignment.Left;
             }
             Draw(on);
-            var b = Plain(new CheckBox { IsChecked = on }, Fill(words, track), name, 8);
+            var b = Plain(new CheckBox { IsChecked = on }, words == null ? track : Fill(words, track), name, 8);
             b.Click += (_, _) => { var now = b.IsChecked == true; Draw(now); set(now); };
             return b;
         }

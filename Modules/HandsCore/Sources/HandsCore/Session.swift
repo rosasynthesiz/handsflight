@@ -38,6 +38,14 @@ public struct SessionSnapshot: Equatable, Sendable {
     public var silent = false
     /// A task ended before it was done, and `resume` takes it up again.
     public var canGoOn = false
+    /// A live model is shown the screen as it changes.
+    public var watching = false
+    /// What the task that just ended took: "4.2 s · $0.0002". Empty as soon as something else is shown.
+    public var receipt = ""
+    /// The task that ended last can be remembered: `remember`.
+    public var canRemember = false
+    /// The task that runs, or the one that ended last, is a remembered one, and no model works on it.
+    public var fromMemory = false
     public struct Note: Equatable, Sendable {
         public enum Kind: Sendable { case answer, question }
         public var id: UUID
@@ -86,9 +94,12 @@ public protocol SessionControl: AnyObject, Sendable {
     /// Typed request, treated exactly like a final spoken one.
     /// - Parameter byHand: the person pressed Return. What another program has typed can be a request, but it never answers a question.
     func submit(_ text: String, byHand: Bool)
+    /// Has the task that ended last remembered, like the words "remember that".
+    func remember()
 }
 
 extension SessionControl {
     public func start(deaf: Bool) async { await start() }
     public func submit(_ text: String) { submit(text, byHand: true) }
+    public func remember() {}
 }

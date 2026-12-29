@@ -29,6 +29,7 @@ namespace HandsFlight.Tests
             public void Listen() => Done.Add("listen");
             public void Silence() => Done.Add("silence");
             public void Resume() => Done.Add("resume");
+            public void Remember() => Done.Add("remember");
             public void Answer(bool yes, string question) => Done.Add($"{(yes ? "yes" : "no")} {question}");
             public void Type() => Done.Add("type");
             public void Fix(string problem) => Done.Add("fix");
@@ -40,7 +41,22 @@ namespace HandsFlight.Tests
             public List<ModelInfo> Found = new();
             public Obj? Asked;
             public bool Busy;
-            public void Models(Obj provider, Action<List<ModelInfo>?, string?> answer) { Asked = provider; answer(Runs ? Found : null, null); }
+            public List<LiveModel> Watchers = new() { new() { Id = LiveModel.Same, Name = "Same model" }, new() { Id = "maker/live-small", Name = "Live Small" }, new() { Id = "maker/live-large", Name = "Live Large" } };
+            public List<Obj> AskedLive = new();
+            public string? NotWatching;
+            public List<Job> Known = new();
+            public string? NotRemoved;
+            public readonly List<string> Removed = new();
+            public void Jobs(Action<List<Job>?, string?> answer) => answer(Known.ToList(), null);
+            public void RemoveJob(string id, Action<string?> answer) { Removed.Add(id); if (NotRemoved == null) Known.RemoveAll(j => j.Id == id); answer(NotRemoved); }
+            public void RemoveJobs(Action<string?> answer) { Removed.Add("all"); Known.Clear(); answer(NotRemoved); }
+            public void Models(Obj provider, Action<List<ModelInfo>?, List<LiveModel>, string?> answer) { Asked = provider; answer(Runs ? Found : null, Runs ? Watchers : new(), null); }
+            public void CheckLive(Obj provider, Action<string?> answer)
+            {
+                AskedLive.Add(provider);
+                var why = NotWatching;
+                if (Later != null) Later.Add(() => answer(why)); else answer(why);
+            }
             public void Check(Obj provider, Action<string?> answer) => answer(null);
             public KeyAnswer Judge = KeyAnswer.Good;
             public double? Left;
@@ -88,6 +104,8 @@ namespace HandsFlight.Tests
             T.Case("window: keys never in a file", Secrets);
             T.Case("window: a service says whether it accepts the key", JudgedKeys);
             T.Case("window: the ears are tried with made sound", TriedEars);
+            T.Case("window: watching live is chosen, tried and forgotten", Watching);
+            T.Case("window: what the core says about live models", WatchingWire);
             T.Case("window: the first model's download goes on", Downloads);
             T.Case("window: amounts with a point or a comma", Amounts);
             T.Case("window: a settings file that another program holds", HeldFiles);
@@ -97,6 +115,9 @@ namespace HandsFlight.Tests
             T.Case("window: the pill says when a way to stop does not work", Warnings);
             T.Case("window: a stop shortcut that another program has", TakenShortcut);
             T.Case("window: the menu", Menus);
+            T.Case("window: the bookmark in the pill", Bookmark);
+            T.Case("window: the page of remembered tasks", Remembered);
+            T.Case("window: what is said about remembered tasks", RememberedWire);
             T.Case("window: a click on the icon or its menu is ours", OurIcon);
         }
 
@@ -187,6 +208,22 @@ namespace HandsFlight.Tests
             T.Same(asking.Controls, new[] { PillControl.Grip, PillControl.Stop, PillControl.Yes, PillControl.No }, "Stop stays beside Yes and No");
             T.Is(asking.Place is { } p && p.Equals(new Box(1, 2, 3, 4)), "where it is about");
             T.Is(Of("{\"phase\":\"paused\",\"startedAt\":1}").Controls.Contains(PillControl.Resume), "paused has Resume");
+            T.Is(!Of("{\"phase\":\"acting\",\"startedAt\":1}").Watched, "nothing watches");
+            foreach (var phase in new[] { "hearing", "thinking", "acting" })
+                T.Is(Of($"{{\"phase\":\"{phase}\",\"startedAt\":1,\"watching\":true}}").Watched, "the mark while " + phase);
+            foreach (var phase in new[] { "off", "idle", "paused", "failed" })
+                T.Is(!Of($"{{\"phase\":\"{phase}\",\"startedAt\":1,\"watching\":true}}").Watched, "no mark while " + phase);
+            var open = Of("{\"phase\":\"confirming\",\"startedAt\":1,\"watching\":true,\"question\":{\"id\":\"3\",\"text\":\"Delete it?\",\"expires\":9}}");
+            T.Is(open.Question != null && !open.Watched, "never beside a question");
+            var seen = Of("{\"phase\":\"acting\",\"startedAt\":1,\"watching\":true}");
+            var unseen = Of("{\"phase\":\"acting\",\"startedAt\":1}");
+            T.Is(!seen.Looks(unseen) && PillLayout.LineWidth(unseen) - PillLayout.LineWidth(seen) == PillLayout.LiveWidth, "the words wrap earlier for it");
+            T.Is(PillLayout.LiveMark(seen).Right <= PillLayout.Rect(PillControl.Stop, seen).X, "left of the button");
+            T.Is(Of("{\"phase\":\"thinking\",\"unsure\":true}").IsCompact && !Of("{\"phase\":\"thinking\",\"unsure\":true,\"watching\":true}").IsCompact, "it never hides");
+            var paid = Of("{\"phase\":\"idle\",\"caption\":\"Calculator is open.\",\"receipt\":\"4.2 s · $0.0002\"}");
+            T.Same(paid.Receipt, "4.2 s · $0.0002", "what it took");
+            T.Is(Of("{\"phase\":\"acting\",\"caption\":\"Opening\",\"startedAt\":1,\"receipt\":\"4.2 s\"}").Receipt == "", "only at the end");
+            T.Is(Of("{\"phase\":\"idle\",\"caption\":\"The five files from the folder Downloads are now in the folder Holiday, sorted by date.\",\"receipt\":\"4.2 s\"}").Receipt == "", "the words come first");
             var bad = Of("{\"phase\":\"failed\",\"problem\":\"The key was refused. Open Setup.\"}");
             T.Same(bad.Line, "The key was refused.", "the button says it");
             T.Is(bad.Controls.Contains(PillControl.Fix), "Open Setup");
@@ -626,6 +663,115 @@ namespace HandsFlight.Tests
             T.Is(failed == null, failed?.ToString() ?? "no error");
         }
 
+        static void Watching()
+        {
+            var folder = Folder();
+            var keys = new Keys();
+            var store = new Store(folder, keys);
+            var pc = new Computer { Copied = "sk-or-made-up-0123456789", Found = new() { new ModelInfo(new Obj { ["id"] = "maker/one", ["name"] = "Maker: One", ["seesPictures"] = true }) } };
+            var setup = new SetupModel(store, pc);
+            setup.Open(SetupStep.Brain);
+            setup.UseCloud(true);
+            setup.Paste("OPENROUTER_API_KEY", true);
+            T.Is(setup.LiveModels.Count == 0, "none before the list is there");
+            setup.Next();
+            T.Same(setup.LiveModels.Count, 3, "they come with the list");
+            T.Is(setup.LiveWords == null && setup.Live == LiveState.Unknown && pc.AskedLive.Count == 0, "off until it is chosen");
+            T.Is(!setup.Brain.Provider(true)!.ContainsKey("live"), "off is no word to the core");
+            var says = () => string.Join(" ", new PrivacyFacts(setup.Brain, setup.Ears).Leaves);
+            T.Is(!says().Contains("watching live"), "the privacy page is silent about it");
+            var before = setup.Marked;
+
+            // The model that does the steps can watch too, when it has eyes.
+            setup.Choose(pc.Found[0]);
+            setup.WatchWith(LiveModel.Same);
+            T.Same(setup.Brain.Provider(true)!.Text("live"), "same", "the core's word for it");
+            T.Is(setup.LiveWords!.Contains("Each one counts toward your limits.") && says().Contains("up to three small pictures"), setup.LiveWords);
+            setup.Choose(new ModelInfo(new Obj { ["id"] = "maker/words", ["name"] = "Words" }));
+            T.Is(setup.Brain.LiveModel == "" && setup.LiveModels.All(m => m.Id != LiveModel.Same), "a model without eyes cannot watch");
+            setup.Choose(pc.Found[0]);
+            pc.AskedLive.Clear();
+
+            var first = setup.LiveModels[1].Id;
+            setup.WatchWith(first);
+            T.Same((pc.AskedLive.Single().Text("live"), setup.Live), (first, LiveState.Ready), "the first one is tried");
+            T.Same(setup.Brain.Provider(true)!.Text("live"), first, "the core is told");
+            T.Is(setup.Marked != before, "it needs a new session");
+            T.Is(setup.LiveWords!.StartsWith("The live model is ready.") && setup.LiveWords.Contains("does not cover live models"), setup.LiveWords);
+            T.Is(says().Contains("up to one a second") && says().Contains("does not cover live models"), says());
+            setup.SetPrivateOnly(false);
+            T.Is(!setup.LiveWords.Contains("does not cover") && says().Contains("watching live") && !says().Contains("does not cover"), "nothing to warn about");
+            setup.SetPrivateOnly(true);
+
+            // Setup is opened again, and the list is not there yet.
+            var back = new Store(folder, keys);
+            back.Load();
+            T.Same(back.Brain.LiveModel, first, "read back");
+            var again = new SetupModel(back, new Computer { Runs = false });
+            again.Open(SetupStep.Model);
+            T.Same((again.Brain.LiveModel, again.LiveModels.Count, again.Live), (first, 0, LiveState.Unknown), "the choice stays without the list");
+            T.Is(again.LiveWords!.StartsWith("It gets up to one picture a second"), again.LiveWords);
+
+            pc.NotWatching = "Leave at least $1 on it.";
+            setup.WatchWith(setup.LiveModels[2].Id);
+            T.Same((setup.Live, setup.LiveWords), (LiveState.Trouble, pc.NotWatching), "why not");
+            T.Is(setup.CanContinue, "the usual model does the steps then");
+
+            pc.Later = new();
+            setup.WatchWith(first);
+            T.Same((setup.Live, setup.LiveWords), (LiveState.Checking, "Trying the live model."), "it is asked about");
+            setup.WatchWith(null);
+            pc.Later[0]();
+            T.Is(setup.Live == LiveState.Unknown && setup.LiveWords == null, "the late answer does not count");
+            pc.Later = null;
+            pc.NotWatching = null;
+
+            setup.WatchWith(first);
+            setup.UseCloud(false);
+            T.Is(setup.Brain.LiveModel == "" && setup.Live == LiveState.Unknown, "off on this computer");
+            setup.UseCloud(true);
+            T.Same(setup.Live, LiveState.Unknown, "not tried since");
+            setup.SetAddress("https://models.example.com/v1");
+            T.Is(setup.Brain.LiveModel == "" && setup.Live == LiveState.Unknown, "another service has other names");
+            setup.UseCloud(false);
+            store.Brain.LiveModel = "maker/live-small";
+            setup.Use(LocalProgram.All[1]);
+            T.Same(store.Brain.LiveModel, "", "nor another program");
+            store.Brain.LiveModel = LiveModel.Same;
+            T.Is(setup.LiveWords!.Contains("A step may take a little longer.") && !says().Contains("watching live"), "nothing leaves this computer");
+            store.Brain.LiveModel = "";
+            Directory.Delete(folder, true);
+        }
+
+        static void WatchingWire()
+        {
+            var sent = new List<string>();
+            Obj? reply = null;
+            var helper = new SetupHelper((kind, _, answer) => { sent.Add(kind); answer(reply); }, then => then());
+            Obj Read(string json)
+            {
+                var b = System.Text.Encoding.UTF8.GetBytes(json);
+                return Json.Read(b, b.Length);
+            }
+            var live = new List<LiveModel>();
+            reply = Read("{\"models\":[{\"id\":\"a/one\"}],\"live\":[{\"id\":\"openai/small\",\"name\":\"Small\"},{\"id\":\"google/live\",\"name\":\"Live\"}]}");
+            helper.Models(new Obj(), (_, offered, _) => live = offered);
+            T.Same(live.Select(m => m.Id + " " + m.Name), new[] { "openai/small Small", "google/live Live" }, "in the order of the core, the cheapest first");
+            reply = Read("{\"models\":[]}");
+            helper.Models(new Obj(), (_, offered, _) => live = offered);
+            T.Same(live.Count, 0, "none");
+            string? why = "unasked";
+            reply = Read("{\"ok\":true,\"ms\":300}");
+            helper.CheckLive(new Obj(), e => why = e);
+            T.Same((sent.Last(), why), ("checkLive", (string?)null), "it opens");
+            reply = Read("{\"error\":\"The limit of the key is too low.\"}");
+            helper.CheckLive(new Obj(), e => why = e);
+            T.Same(why, "The limit of the key is too low.", "the core's sentence");
+            reply = null;
+            helper.CheckLive(new Obj(), e => why = e);
+            T.Same(why, "It could not be tried right now.", "no answer");
+        }
+
         static void Sessions()
         {
             var folder = Folder();
@@ -762,6 +908,118 @@ namespace HandsFlight.Tests
             T.Same(Placement.Menu(new Box(1700, 1040, 24, 40), 300, 400, screen), (1562.0, 640.0), "a taskbar that hides");
         }
 
+        static void Bookmark()
+        {
+            var done = new Snapshot { Phase = Phase.Idle, Caption = "Calculator is open.", Receipt = "1.8 s", CanRemember = true };
+            var s = PillState.Of(done, ready: true);
+            T.Same(s.Controls, new[] { PillControl.Grip, PillControl.Stop, PillControl.Remember }, "after a task that worked");
+            T.Same(PillLayout.Rect(PillControl.Remember, s), PillLayout.Rect(PillControl.Resume, s), "where Resume would be");
+            T.Same(PillLayout.Trailing(s), 10 + 2 * (PillLayout.Round + 8), "the words make room");
+            T.Same(PillLayout.ReceiptWidth("1.8 s"), PillLayout.Width("1.8 s") + 16, "the receipt is measured");
+            T.Same(PillLayout.LineWidth(s), PillLayout.Wide - PillLayout.Row - PillLayout.Trailing(s) - PillLayout.ReceiptWidth("1.8 s"), "and leaves the rest to the words");
+            done.CanRemember = false;
+            var without = PillState.Of(done, ready: true);
+            T.Is(!without.Controls.Contains(PillControl.Remember) && !s.Looks(without), "only when the core says so");
+            done.CanRemember = true;
+            done.CanGoOn = true;
+            var on = PillState.Of(done, ready: true).Controls;
+            T.Is(on.Contains(PillControl.Resume) && !on.Contains(PillControl.Remember), "never beside Resume");
+            done.CanGoOn = false;
+            var small = PillState.Of(done, read: true, ready: true);
+            T.Is(small.IsCompact && !small.Controls.Contains(PillControl.Remember), "not in the small pill");
+            T.Is(!PillState.Of(done, ready: true, held: true).Controls.Contains(PillControl.Remember), "nor while it is held small");
+            T.Is(!PillState.Of(done, ready: true, warning: "Esc twice does not work now.").Controls.Contains(PillControl.Remember), "nor beside a warning");
+            T.Is(!PillState.Of(new Snapshot { Phase = Phase.Acting, Caption = "Opening", StartedAt = 1, CanRemember = true }).Controls.Contains(PillControl.Remember), "nor during a task");
+
+            var a = new Actions();
+            var now = 50.0;
+            var m = new PillModel(a, () => now) { Ready = true };
+            m.Apply(done);
+            m.Press(PillControl.Remember);
+            T.Same(a.Done, new[] { "remember" }, "a press");
+            m.Hover(PillControl.Remember);
+            now = 70;
+            m.Tick();
+            T.Is(m.State.Controls.Contains(PillControl.Remember), "it does not vanish under the pointer");
+            m.Hover(null);
+            m.Tick();
+            T.Is(!m.State.Controls.Contains(PillControl.Remember), "and goes with the words");
+        }
+
+        static void Remembered()
+        {
+            var job = new Job { App = "Notepad" };
+            T.Same(job.About, "Notepad \u00B7 not used yet", "never");
+            job.Runs = 1;
+            T.Same(job.About, "Notepad \u00B7 used once", "once");
+            job.Runs = 4;
+            T.Same(job.About, "Notepad \u00B7 used 4 times", "often");
+            job.Off = true;
+            T.Same(job.About, "Notepad looks different now. Do it once more, then remember it again.", "off");
+
+            var folder = Folder();
+            var store = new Store(folder, new Keys()) { Done = true };
+            var pc = new Computer { Known = { new Job { Id = "a" }, new Job { Id = "b" }, new Job { Id = "c" } } };
+            var closed = 0;
+            var setup = new SetupModel(store, pc) { Finished = () => closed++ };
+            setup.OpenJobs();
+            T.Same((setup.Aside, setup.Jobs!.Count), (SetupModel.Page.Jobs, 3), "the list");
+            setup.Forget(setup.Jobs![0]);
+            T.Same(setup.Jobs!.Select(j => j.Id), new[] { "b", "c" }, "one is gone");
+            pc.NotRemoved = "I could not save that.";
+            setup.Forget(setup.Jobs![0]);
+            T.Same((setup.JobNote, setup.Jobs!.Count), ("I could not save that.", 2), "why it stayed");
+            pc.NotRemoved = null;
+            pc.Removed.Clear();
+            setup.ForgetAllJobs();
+            T.Is(setup.AsksToForgetAll && pc.Removed.Count == 0, "the first click only asks");
+            setup.ForgetAllJobs();
+            T.Same(pc.Removed, new[] { "all" }, "the second one does it");
+            T.Is(!setup.AsksToForgetAll && setup.Jobs!.Count == 0 && setup.JobNote == "", "nothing left");
+            setup.CloseAside();
+            T.Same(closed, 1, "opened alone, Done closes the window");
+            setup.Leave();
+            setup.Open();
+            setup.OpenJobs();
+            setup.CloseAside();
+            T.Same((closed, setup.Aside), (1, SetupModel.Page.None), "from the middle of Setup it goes back there");
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+
+        static void RememberedWire()
+        {
+            var sent = new List<string>();
+            string Text(Obj o) => System.Text.Encoding.UTF8.GetString(Json.Bytes(o));
+            Obj? reply = null;
+            Obj Read(string json)
+            {
+                var b = System.Text.Encoding.UTF8.GetBytes(json);
+                return Json.Read(b, b.Length);
+            }
+            var helper = new SetupHelper((kind, body, answer) => { sent.Add(kind + " " + Text(body)); answer(reply); }, then => then());
+            reply = Read("{\"jobs\":[{\"id\":\"1\",\"words\":\"show the display settings\",\"app\":\"Settings\",\"runs\":3},{\"id\":\"2\",\"words\":\"b\",\"app\":\"Notepad\",\"runs\":0,\"off\":true}]}");
+            var found = new List<Job>();
+            helper.Jobs((jobs, _) => found = jobs!);
+            T.Same(found.Select(j => $"{j.Id} {j.Words} {j.App} {j.Runs} {j.Off}"), new[] { "1 show the display settings Settings 3 False", "2 b Notepad 0 True" }, "as the core lists them");
+            reply = Read("{}");
+            string? why = "unasked";
+            helper.RemoveJob("1", e => why = e);
+            T.Is(why == null, "removed");
+            reply = Read("{\"error\":\"I could not save that.\"}");
+            helper.RemoveJobs(e => why = e);
+            T.Same(why, "I could not save that.", "the core's sentence");
+            reply = null;
+            helper.Jobs((jobs, e) => why = jobs == null ? e : "");
+            T.Same(why, "The list could not be read right now.", "no answer");
+            T.Same(sent, new[] { "jobs {}", "removeJob {\"job\":\"1\"}", "removeJobs {}", "jobs {}" }, "what is asked");
+
+            sent.Clear();
+            var folder = Folder();
+            new Keeper(new Store(folder, new Keys()), (kind, body) => sent.Add(kind + " " + Text(body)), () => 0).Remember();
+            T.Same(sent, new[] { "do {\"what\":\"remember\"}" }, "have it remembered");
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+
         static void Menus()
         {
             T.Same(MenuState.Of(new Snapshot()).Title, "Not listening", "off");
@@ -769,6 +1027,14 @@ namespace HandsFlight.Tests
             T.Same(running.Title, "Working, 2 steps, $0.012", "working");
             T.Same(running.Items[0], HandsFlight.MenuItem.Stop, "Stop is first");
             T.Is(!MenuState.Of(new Snapshot(), typesOnly: true).Items.Contains(HandsFlight.MenuItem.Listen), "no listening when typing only");
+            var done = MenuState.Of(new Snapshot { Phase = Phase.Idle, CanRemember = true });
+            T.Same(done.Items[0], HandsFlight.MenuItem.Remember, "remembering is on top");
+            T.Is(!MenuState.Of(new Snapshot { Phase = Phase.Acting, StartedAt = 1, CanRemember = true }).Items.Contains(HandsFlight.MenuItem.Remember), "only when idle");
+            T.Is(!MenuState.Of(new Snapshot { Phase = Phase.Idle }).Items.Contains(HandsFlight.MenuItem.Remember), "only when there is something");
+            T.Same(done.Items.IndexOf(HandsFlight.MenuItem.Jobs), done.Items.IndexOf(HandsFlight.MenuItem.Type) + 1, "the list after typing");
+            T.Same(MenuState.Words(HandsFlight.MenuItem.Remember) + "|" + MenuState.Words(HandsFlight.MenuItem.Jobs), "Remember the last task|Remembered tasks\u2026", "their words");
+            bool Listed(string model, string ears) => MenuLine.Of(done, model, ears, null, null, null).Any(l => !l.Rule && l.Item == HandsFlight.MenuItem.Jobs);
+            T.Is(Listed("Quick One", "Your own model") && !Listed("", ""), "only once Setup is done");
         }
     }
 }

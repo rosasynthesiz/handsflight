@@ -57,6 +57,7 @@ namespace HandsFlight
 
         public void Pause() => tell("do", new Obj { ["what"] = "pause" });
         public void Resume() => tell("do", new Obj { ["what"] = "resume" });
+        public void Remember() => tell("do", JobWire.Remember());
         public void Answer(bool yes, string question) => tell("do", new Obj { ["what"] = "answer", ["question"] = question, ["yes"] = yes });
 
         void Open(bool typed)

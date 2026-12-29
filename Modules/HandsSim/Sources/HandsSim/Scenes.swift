@@ -49,6 +49,11 @@ enum Make {
                 event("save", "Save", rect(920, 90, 160), .primary), event("share", "Share", rect(740, 90, 160))]
     }
 
+    /// Its controls can stand in another place.
+    static let movable = app("Notes") { s, c in
+        notes.view(s, c).map { var one = $0; if !s.value("moved").isEmpty { one.frame = one.frame.offsetBy(dx: 40, dy: 90) }; return one }
+    }
+
     static let sizes = app("Notes") { s, _ in
         [button("bigger", "Bigger", rect(180, 90)) { $0.values["size"] = "\((Int($0.value("size")) ?? 0) + 2)" },
          text("size", "Size \(s.value("size"))", rect(180, 160, 300))]

@@ -76,10 +76,10 @@ import Testing
 }
 
 @Test func menuFollowsTheSession() {
-    #expect(MenuState(.init(phase: .off)).items == [.listen, .type, .ears, .model, .setup, .quit])
-    #expect(MenuState(.init(phase: .failed)).items == [.listen, .type, .ears, .model, .setup, .quit], "listening again is the way out")
-    #expect(MenuState(.init(phase: .idle)).items == [.pause, .silence, .type, .ears, .model, .setup, .quit])
-    #expect(MenuState(.init(phase: .paused, startedAt: 1)).items == [.stop, .resume, .silence, .type, .ears, .model, .setup, .quit])
+    #expect(MenuState(.init(phase: .off)).items == [.listen, .type, .jobs, .ears, .model, .setup, .quit])
+    #expect(MenuState(.init(phase: .failed)).items == [.listen, .type, .jobs, .ears, .model, .setup, .quit], "listening again is the way out")
+    #expect(MenuState(.init(phase: .idle)).items == [.pause, .silence, .type, .jobs, .ears, .model, .setup, .quit])
+    #expect(MenuState(.init(phase: .paused, startedAt: 1)).items == [.stop, .resume, .silence, .type, .jobs, .ears, .model, .setup, .quit])
     let busy = MenuState(.init(phase: .acting, heard: "secret words", caption: "secret caption", steps: 4, startedAt: 1, usd: 0.0123))
     #expect(busy.title == "Working, 4 steps, $0.012")
     #expect(MenuState(.init(phase: .thinking, heard: "she told me", unsure: true)).title == "Listening")
@@ -246,8 +246,8 @@ import Testing
     #expect(PillState(deaf(.idle, caption: "Done"), ready: true).line == "Done")
     #expect(PillState(deaf(.idle, caption: "Done"), read: true, ready: true).mode == .off)
     #expect(PillState(deaf(.acting, started: 1)).controls == [.grip, .stop], "a running task can always be stopped")
-    #expect(MenuState(deaf(.idle)).title == "Not listening" && MenuState(deaf(.idle)).items == [.listen, .type, .ears, .model, .setup, .quit])
-    #expect(MenuState(deaf(.acting, started: 1)).items == [.stop, .pause, .listen, .type, .ears, .model, .setup, .quit])
+    #expect(MenuState(deaf(.idle)).title == "Not listening" && MenuState(deaf(.idle)).items == [.listen, .type, .jobs, .ears, .model, .setup, .quit])
+    #expect(MenuState(deaf(.acting, started: 1)).items == [.stop, .pause, .listen, .type, .jobs, .ears, .model, .setup, .quit])
 }
 
 private func paused(_ caption: String = "", deaf: Bool = false, typesOnly: Bool = false) -> PillState {
@@ -355,7 +355,7 @@ private func paused(_ caption: String = "", deaf: Bool = false, typesOnly: Bool 
     s.canGoOn = true
     #expect(PillState(s, ready: true).controls == [.grip, .stop, .resume])
     #expect(PillState(s, read: true, ready: true).controls == [.grip, .stop], "it goes with the words")
-    #expect(MenuState(s).items == [.resume, .silence, .type, .ears, .model, .setup, .quit])
+    #expect(MenuState(s).items == [.resume, .silence, .type, .jobs, .ears, .model, .setup, .quit])
     s.deaf = true
     #expect(PillState(s, ready: true).controls == [.grip, .start, .resume] && MenuState(s).items.first == .resume)
     s.phase = .hearing; s.deaf = false

@@ -30,6 +30,8 @@ namespace HandsFlight
             {
                 if (i is MenuItem.Type or MenuItem.Quit) lines.Add(new MenuLine { Rule = true });
                 if ((i == MenuItem.Model && model == "") || (i == MenuItem.Ears && ears == "")) continue;
+                // Like those two, only once Setup is done.
+                if (i == MenuItem.Jobs && model == "" && ears == "") continue;
                 var key = i == MenuItem.Stop ? stop : i == MenuItem.Type ? type : i is MenuItem.Listen or MenuItem.Silence ? listen : null;
                 var words = i == MenuItem.Model ? $"Model: {model}\u2026" : i == MenuItem.Ears ? $"Ears: {ears}\u2026" : MenuState.Words(i);
                 lines.Add(new MenuLine { Item = i, Words = words, Key = key?.Shown ?? "", On = i == MenuItem.Silence });

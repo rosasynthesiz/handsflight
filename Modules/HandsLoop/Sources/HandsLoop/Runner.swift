@@ -89,16 +89,21 @@ struct Runner: Sendable {
         var toldToKeep = false
         /// It was told once that the end of its text sounds like an order to it.
         var toldOfOrder = false, toldOfUndo = false
+        /// A remembered task runs. Nobody is there who could take a hint or judge the result, so what needs one is asked or not done.
+        var isReplay = false
+        /// How often the person had used the mouse or the keyboard when it began, and how many ms a list of controls may take.
+        var touches = 0, budget = 0
         let tries: Tries
         init(_ t: Tries) { tries = t }
     }
 
-    func run(script: [Action]? = nil) async -> Outcome {
+    func run(script: [Action]? = nil, job: Job? = nil) async -> Outcome {
         let m = Marks(work.tries)
         console.begins(cfg, goesOn: work.effects > 0 || work.history.contains { $0.who == .hands }); defer { console.ends(cfg) }
         if let script { return await play(script, m) }
+        if let job, let o = await replay(job, m) { return o }
         await openNamed(m)
-        var first = true
+        var first = job == nil || work.effects == 0
         let began = Mono.now
         while !Task.isCancelled {
             if work.stepsNow >= cfg.maxSteps { return .failed("Too many steps. Stopped.") }
@@ -122,9 +127,9 @@ struct Runner: Sendable {
                 return .failed("Can't see the screen.")
             }
             if let map, !parts.gate.mayLook(bundleID: map.bundleID, windowTitle: map.windowTitle) {
-                // It may be just what was wanted: "open a private window".
-                return work.effects > 0 ? .told("This window is private, so I stopped looking here.", nil) : .failed("Private window. Not looking.")
+                return isPrivate()
             }
+            if let map { work.tape.sees(Scene(map)) }
             await work.place { await parts.map.front() ?? map.map { Front(appName: $0.appName, bundleID: $0.bundleID, windowTitle: $0.windowTitle) } }
             // "click Save" with exactly one Save on screen needs no model.
             if first, let map, case .act(let acts) = parts.reflex.match(work.goal, isFinal: true, map: map), work.history.allSatisfy({ $0.who != .user }) {
@@ -161,13 +166,13 @@ struct Runner: Sendable {
             }
             work.countStep()
             show(.thinking); count()
-            let flow = await answer(BrainRequest(goal: work.goal, history: work.history, frame: frame, map: map), map, m)
+            let flow = await answer(BrainRequest(goal: work.goal, history: work.history, frame: frame, map: map, isCertain: !permit.isHeld), map, m)
             if case .end(let o) = flow { return o }
         }
         return .cancelled
     }
 
-    private func look(_ m: Marks) async -> (ScreenFrame?, ScreenMap?)? {
+    func look(_ m: Marks) async -> (ScreenFrame?, ScreenMap?)? {
         let t = Mono.now
         hands.looksAgain()
         var frame: ScreenFrame?
@@ -226,7 +231,7 @@ struct Runner: Sendable {
                     if work.sentences != sentences { return .look }
                 case .unreadable(let line):
                     m.trouble += 1; Trace.shared.mark("unreadable")
-                    work.add(.note, "You wrote: \(line.prefix(80)) - that is no action, and nothing was done. Write only lines of your list, for example: click 12")
+                    work.add(.note, "You wrote: \(line.prefix(200)) - that is no action, and nothing was done. Write only lines of your list, for example: click 12")
                     return .look
                 case .finished(let u):
                     work.spend(u); count()
@@ -277,10 +282,10 @@ struct Runner: Sendable {
     // MARK: one action
 
     /// A press that did not reach its window: what the rules saw then, and the question that the person said yes to.
-    private struct Slip { let ctx: GateContext, question: String? }
+    struct Slip { let ctx: GateContext, question: String? }
 
     /// - Parameter slip: from the first try, when this is the second one.
-    private func perform(_ a: Action, _ map: ScreenMap?, _ m: Marks, after slip: Slip? = nil) async -> Flow {
+    func perform(_ a: Action, _ map: ScreenMap?, _ m: Marks, after slip: Slip? = nil) async -> Flow {
         switch a {
         case .say(let s):
             guard await permit.pass(safe: true) else { return .end(.cancelled) }
@@ -328,6 +333,7 @@ struct Runner: Sendable {
         let settle = m.focusMoved + cfg.focusSettleMs / 1000 - Mono.now
         if settle > 0, Self.actsOnFocus(a) { try? await Task.sleep(for: .seconds(settle)) }
         guard let ctx = await context(a, map, m) else { return stale(a, map, m) }
+        work.tape.sees(Scene(ctx, nil, menuIsOpen: m.menu != .closed))
         // Its number may be another one, but what the model chose for one window never goes into one that it has not seen.
         if let slip, !Self.sameThing(a, slip.ctx, ctx, anyWindow: true) { return slipped(a, map, m) }
         if ctx.bundleID == BlenderCode.bundleID, m.console.count < BlenderCode.opening.count, a == BlenderCode.opening[m.console.count] {
@@ -374,7 +380,7 @@ struct Runner: Sendable {
         if case .key(let k) = a, ["cmd+s", "cmd+shift+s", "shift+cmd+s", "command+s"].contains(k.lowercased()), m.maySave != true, !Words.asksToSave(work.sure) {
             m.saves += 1; Trace.shared.mark("gate", tag: "unasked save")
             // Many brains save out of habit, and a hint is enough for them. One that tries again may have understood more than we did.
-            if m.saves == 1 {
+            if m.saves == 1, !m.isReplay {
                 work.add(.note, "The person did not seem to ask to save, so nothing was pressed. Go on without saving, or write done. Only if they did ask for it, press it again.")
                 return .look
             }
@@ -385,7 +391,9 @@ struct Runner: Sendable {
                 m.blocked += 1
                 if m.blocked >= 2 { return .end(.done("Okay, I didn't save it.")) }
             }
+            if m.maySave == false { work.tape.spoil(.refused) }
             guard m.maySave == true else {
+                if m.isReplay { return .end(.done("Okay, I didn't save it.")) }
                 work.add(.note, "The person does not want to save now. Nothing was pressed. Go on without saving, or write done.")
                 return .look
             }
@@ -396,14 +404,16 @@ struct Runner: Sendable {
         }
         // The space key on the button that was just pressed is the same press once more.
         let (same, on) = Self.pressedAgain(a, ctx.focused, map, m) ?? (a, ctx.element)
-        if let flow = await circles(same, map, on, m) { return flow }
-        if let flow = await repeats(same, map, on, m) { return flow }
+        if !m.isReplay {
+            if let flow = await circles(same, map, on, m) { return flow }
+            if let flow = await repeats(same, map, on, m) { return flow }
+        }
         if Self.alreadySo(a, ctx.element) || Self.justWritten(a, ctx.focused, m) {
             m.idle += 1; work.add(.note, "\(Words.describe(a, map)): it is already like that. Not repeated.")
             return .next
         }
         // Opening a menu again right after choosing from it: the choice often shows nowhere, so a small model starts over.
-        if m.picked, case .click(_, .left, _) = a, ctx.element?.role == "menu" {
+        if m.picked, !m.isReplay, case .click(_, .left, _) = a, ctx.element?.role == "menu" {
             m.picked = false
             if m.judged != work.effects, case .end(let o) = await finished(parts.eyes.latest(), map, m) { return .end(o) }
         }
@@ -435,7 +445,7 @@ struct Runner: Sendable {
             let next = Agreed(what, ctx.element, map, times: 0)
             // Something lay over the very same window for a moment. The yes was for this press.
             if let slip, slip.question == q, Self.sameThing(a, slip.ctx, ctx), await isStill(next, ctx.element, map) { asked = true; break }
-            if let last = m.agreed, last.what == what {
+            if let last = m.agreed, last.what == what, !m.isReplay {
                 let r = await again(q, last, next, map, m)
                 if let flow = r.flow { return flow }
                 words = r.question
@@ -443,13 +453,13 @@ struct Runner: Sendable {
             asked = true
             let keep: Keep? = Closing.by(a, on: ctx.element) != nil ? .window : ctx.replaces != nil ? .text : nil
             // Most often the brain forgot to make a new document. That needs no question.
-            if keep == .text, !m.warned {
+            if keep == .text, !m.warned, !m.isReplay {
                 m.warned = true; Trace.shared.mark("gate", tag: "kept text")
                 work.add(.note, "There is text here that you did not write. Nothing was typed. For a new document press \(Shortcut.shown("cmd+n")) first. To add to this one, click where the words belong and type.")
                 return .look
             }
             // "Type this, but don't save it": some brains close the window after that. A hint is enough for most of them.
-            if keep == .window, !m.toldToKeep, !work.readings.contains(where: { parts.reflex.closes($0.words) }) {
+            if keep == .window, !m.toldToKeep, !m.isReplay, !work.readings.contains(where: { parts.reflex.closes($0.words) }) {
                 m.toldToKeep = true; Trace.shared.mark("gate", tag: "unasked close")
                 work.add(.note, "The person did not seem to ask to close anything, so nothing was closed. Go on, or write done. Only if they did ask for it, do it again.")
                 return .look
@@ -460,9 +470,9 @@ struct Runner: Sendable {
             if !Task.isCancelled { Trace.shared.mark("gate", tag: yes ? "yes" : "no") }
             guard yes else {
                 if Task.isCancelled { return .end(.cancelled) }
-                work.add(.note, "The person said no to: \(q)")
+                work.add(.note, "The person said no to: \(q)"); work.tape.spoil(.refused)
                 // Closing or replacing was never the task, so the task itself goes on.
-                if let keep { m.kept.insert(keep); return leave(keep) }
+                if let keep, !m.isReplay { m.kept.insert(keep); return leave(keep) }
                 // Nor is what the person had said just before the question.
                 if work.sentences != sentences { return .look }
                 return .end(.done("Okay, not done."))
@@ -476,7 +486,7 @@ struct Runner: Sendable {
         }
         if let flow = await yields(a, map, m) { return flow }
         if Task.isCancelled { return .end(.cancelled) }
-        let effects = work.effects
+        let effects = work.effects, menuWasOpen = m.menu != .closed
         while let key = m.console.first {
             m.console.removeFirst()
             guard case .next = await press(key, map, ctx, m, agreed: asked) else { m.console = []; return Task.isCancelled ? .end(.cancelled) : m.slipped ? slipped(key, map, m) : .look }
@@ -489,6 +499,10 @@ struct Runner: Sendable {
         let done: Action = if let there = m.cut?.there { if case .fill(let t, _) = a { .fill(t, there) } else { .type(there) } } else { a }
         // Also when it was cut short: the key may be down already.
         console.did(done, ctx, copies: cfg.copies()); work.did(done, ctx, agreed: asked)
+        if work.effects > effects {
+            if m.cut != nil { work.tape.spoil(.unseen) } else if Words.orderAtEnd(of: a, in: work.goal) != nil { work.tape.spoil(.order) }
+            work.tape.did(a, ctx, map, menuIsOpen: menuWasOpen, agreed: asked)
+        }
         if work.effects > effects { m.agreed = asked ? Agreed(what, ctx.element, map, times: (m.agreed?.what == what ? m.agreed!.times : 0) + 1) : nil; m.again = 0 }
         return flow
     }
@@ -948,6 +962,7 @@ struct Runner: Sendable {
         board.update(run: id) { $0.phase = .thinking; $0.caption = text.isEmpty || nothing ? "Checking" : text }
         guard let (frame, map) = await look(m) else { return .end(Task.isCancelled ? .cancelled : .done(text)) }
         if let map, !parts.gate.mayLook(bundleID: map.bundleID, windowTitle: map.windowTitle) { return .end(.done(text)) }
+        if let map { work.tape.sees(Scene(map)) }
         let v = try? await parts.brain.check(BrainRequest(goal: work.goal, history: work.history, frame: frame, map: map))
         if Task.isCancelled { return .end(.cancelled) }
         switch v {

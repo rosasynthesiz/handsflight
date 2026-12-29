@@ -35,7 +35,7 @@ import HandsUI
         menu.addItem(.separator())
         for i in state.items {
             if i == .type || i == .quit { menu.addItem(.separator()) }
-            if i == .model || i == .ears, !keys.setupDone { continue }
+            if i == .model || i == .ears || i == .jobs, !keys.setupDone { continue }
             let title = i == .model ? "Model: \(keys.brain.shortModel)…" : i == .ears ? "Ears: \(keys.ears.shortName)…" : Self.words(i)
             let line = NSMenuItem(title: title, action: #selector(pick(_:)), keyEquivalent: "")
             line.target = self
@@ -52,6 +52,8 @@ import HandsUI
         case .pause: "Pause"
         case .resume: "Resume"
         case .stop: "Stop this task"
+        case .remember: "Remember the last task"
+        case .jobs: "Remembered tasks…"
         case .type: "Type a request…"
         case .ears: "Ears…"
         case .model: "Model…"

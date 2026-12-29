@@ -98,7 +98,17 @@ namespace HandsFlight.Tests
                 T.Same(log.LastOrDefault(e => e.what.StartsWith("fruit ")).what, "fruit Plum", "the fruit");
                 T.Same(window.Say("colour"), "1", "the colour, 1 is green");
             });
+            FromMemory("two choices, from memory", "Choose Plum in the fruit list and Green as the colour", () =>
+            {
+                T.Same(log.LastOrDefault(e => e.what.StartsWith("fruit ")).what, "fruit Plum", "the fruit");
+                T.Same(window.Say("colour"), "1", "the colour, 1 is green");
+            });
             Task("a name and a tick", "Write Anna as the name and tick Remember", e => e.StartsWith("name "), () =>
+            {
+                T.Same(window.Say("name"), "Anna", "the name");
+                T.Same(log.LastOrDefault(e => e.what.StartsWith("check ")).what, "check True", "the tick");
+            });
+            FromMemory("a name and a tick, from memory", "Write Anna as the name and tick Remember", () =>
             {
                 T.Same(window.Say("name"), "Anna", "the name");
                 T.Same(log.LastOrDefault(e => e.what.StartsWith("check ")).what, "check True", "the tick");
@@ -266,6 +276,30 @@ namespace HandsFlight.Tests
             check();
             return $"first effect {(seen is { } f ? $"{(f - at) * 1000:0} ms" : "never")}; {Told}";
         });
+
+        /// The task that has just ended is remembered with a click on the bookmark, everything is put back, and the same words do it again without the model.
+        void FromMemory(string name, string words, Action check) => Step(name, words, () =>
+        {
+            var shown = Shows(6, () => Find("Remember this task") != null);
+            T.Is(shown, "the bookmark is there");
+            // The pill grows for a moment, and the button moves with it.
+            Rect? last = null;
+            Until(2, () => { var now = Find("Remember this task")?.at; var same = now != null && now.Equals(last); last = now; if (!same) Thread.Sleep(80); return same; });
+            if (!shown || last is not { } bookmark) return Jobs(CoreLog);
+            Click(bookmark);
+            T.Is(Shows(4, () => CoreLog.Contains(" job kept")), "it is remembered");
+            window.Say("reset");
+            Ready();
+            var at = Request(words, out _);
+            Finish();
+            var took = Clock.Now - at;
+            Thread.Sleep(200);
+            Hear();
+            check();
+            T.Is(!Since.Contains(" brain.sent") && Since.Contains(" job done"), "no model was asked");
+            return $"{took * 1000:0} ms; {Jobs(Since)}; {Told}";
+        });
+        static string Jobs(string log) => string.Join("; ", log.Split('\n').Where(l => l.Contains(" job ")).Select(l => l.Substring(l.IndexOf(" job ") + 1).Trim()));
 
         // MARK: a web page of our own, in a browser with a profile of its own
 

@@ -15,12 +15,14 @@ extension HandsLoop {
             if isSmall || wasPaused { leave(w) }
         }
         if !isHeadStart { newTask() }
+        // What was opened before the last words is the first step.
+        let tape = isHeadStart ? work?.tape : nil
         endRun(); forgetDoubts(before: said.last!.heard, isWish: isWish)
         paused = false; waiting = false
-        let w = Work(said, history: before() + done, script: script, typed: typed, spent: spentBefore)
+        let w = Work(said, history: before() + done, script: script, typed: typed, spent: spentBefore, tape: tape ?? Tape(touches: hands.touches))
         logRequest(w, simple: script != nil)
         work = w
-        begin(w, epoch, script: script)
+        begin(w, epoch, script: script, job: script == nil && said.count == 1 ? parts.jobs?.job(for: said[0].text) : nil)
     }
 
     func newTask() { parts.newTask(); spentBefore = parts.spent() }
@@ -130,6 +132,8 @@ extension HandsLoop {
         }
         forgetDoubts()
         if why == .button { ignoreThrough = utterance; stoppedAt = at }
+        // Nobody looks at the screen after a stop.
+        if had || paused || lesson?.looking != nil { dropLesson(work) }
         if let work, had || paused || waiting, !isBeside(work) {
             // "No, about the sea" comes after a stop too.
             last = (work, work.leftAt("a stop by the person"), Mono.now, true)
@@ -142,7 +146,7 @@ extension HandsLoop {
     }
 
     /// - Parameter level: `.safe` for a guess at words that are not final, `.nothing` or `.look` while we don't know if they are for us.
-    func begin(_ w: Work, _ epoch: Int, _ level: Permit.Level = .all, script: [Action]? = nil) {
+    func begin(_ w: Work, _ epoch: Int, _ level: Permit.Level = .all, script: [Action]? = nil, job: Job? = nil) {
         // Whatever ran is over, also a guess at words that are still being judged: the next run would wait for it.
         if runner != nil { endRun() }
         let before = runner
@@ -154,7 +158,11 @@ extension HandsLoop {
         // What the person did before belongs to the run before.
         hands.forget(); hands.looksAgain()
         permit = p; interrupted = false; board.activate(id)
+        // After a pause or new words the model goes on.
+        if let job { w.runs(job) } else { w.handsOver() }
+        if level == .all { dropLesson() }
         if !p.isHeld { show(w, full: level == .all) }
+        if script == nil, job == nil { parts.brain.prepare() }
         let post = self.post
         let leave: @Sendable () -> Void = { [weak self] in self?.takeover(.key) }
         let run = Runner(id: id, parts: parts, cfg: cfg, work: w, permit: p, board: board, console: console, hands: hands, isGuess: level == .safe, leave: leave) { text, place in
@@ -165,9 +173,10 @@ extension HandsLoop {
                 }
             } onCancel: { post.yield(.dropAsk(q)) }
         }
-        runner = Task { [gateSwitch] in
+        runner = Task { [gateSwitch, brain = parts.brain] in
             await before?.value
-            let o: Outcome = !Task.isCancelled && gateSwitch.arm(epoch) ? await run.run(script: script) : .cancelled
+            let o: Outcome = !Task.isCancelled && gateSwitch.arm(epoch) ? await run.run(script: script, job: job) : .cancelled
+            brain.rest()
             // How it ended waits too, while we don't know if the words were for us.
             _ = await p.pass(safe: true)
             post.yield(.ended(id, o))
@@ -176,13 +185,14 @@ extension HandsLoop {
 
     func show(_ w: Work, full: Bool) {
         if let id = notForMe { board.uncover(id); notForMe = nil }
-        board.update { $0.phase = full ? .thinking : .hearing; $0.startedAt = w.startedAt; $0.steps = w.steps; $0.usd = w.usd; $0.caption = ""; $0.problem = nil; $0.unsure = false; if full { $0.note = nil } }
+        board.update { $0.phase = full ? .thinking : .hearing; $0.startedAt = w.startedAt; $0.steps = w.steps; $0.usd = w.usd; $0.caption = ""; $0.problem = nil; $0.unsure = false; if full { $0.note = nil; $0.fromMemory = w.isByHeart } }
     }
 
     /// Asks the current run to end. The next one waits for it, so two never act together.
     func endRun() {
         runner?.cancel(); permit?.set(.nothing); permit = nil
         board.activate(0)
+        parts.brain.rest()
     }
 
     func ended(_ id: Int, _ o: Outcome) {
@@ -211,6 +221,7 @@ extension HandsLoop {
             last = (w, s, Mono.now, false)
             if w.isLeft || w.hasWaited { leave(w) }
             board.update { $0.note = .init(.answer, s, heard: w.words, place: place) }
+            dropLesson(w)
             rest(s)
         case .done(let s), .failed(let s):
             if case .failed = o, !isHeadStart { board.update { $0.problem = s }; _ = work?.isLeft(o) }
@@ -221,8 +232,11 @@ extension HandsLoop {
                     last = (w, s, Mono.now, false)
                     if w.isLeft || w.hasWaited { leave(w) }
                 }
+                if case .done = o { learn(w) } else { dropLesson(w) }
             }
+            let receipt = if case .done = o, let work, work.effects > 0 { work.receipt(spent: parts.spent()) } else { "" }
             rest(s)
+            if !receipt.isEmpty { board.end(receipt) }
         }
     }
 

@@ -8,6 +8,11 @@ import HandsMap
 import HandsMotor
 import HandsRules
 
+public enum MacSession {
+    /// The remembered tasks. The window with the list may have a store of its own for the same file.
+    public static let jobs = HandsConfig.folder.appending(path: "jobs.json")
+}
+
 /// The real thing: this Mac's screen, controls, mouse and keyboard.
 /// - Parameter ears: how the person's voice becomes words.
 /// - Parameter ownShortcuts: the shortcuts of this app, which only the person may press. Asked each time, from any thread.
@@ -18,18 +23,22 @@ public func makeMacSession(_ provider: ProviderConfig, options config: HandsConf
                            stepAside: @escaping @MainActor @Sendable ([CGPoint]) -> Bool = { _ in false }, comeBack: @escaping @MainActor @Sendable () -> Void = {}) -> any SessionControl {
     let gate = SafetyGate(ownBundleID: bundleID, privateApps: config.privateApps, ownShortcuts: ownShortcuts)
     let map = AXMap()
-    let brain = ChatBrain(config: provider, spend: sharedSpend)
+    let chat = ChatBrain(config: provider, spend: sharedSpend)
     let reflex = CommandReflex(apps: MacAppControl.installedNames())
     var hearing = LocalEars.Config()
     hearing.standsAlone = { reflex.standsAlone($0) }
     let names = ScreenNames.make(for: choice, gate: gate, reflex: reflex, apps: ScreenNames.macApps)
     hearing.expected = names?.expected
     let ears: Ears = earsEngine(choice, dailyUSD: provider.dailyLimitUSD ?? usdPerDay ?? speechDailyUSD).map { LocalEars(engine: $0, config: hearing) } ?? NoEars()
-    var parts = Parts(eyes: DisplayEyes(maxSide: max(provider.pictureMaxSide, 640), excluding: [bundleID]) { gate.mayLook(bundleID: $0, windowTitle: $1) },
+    let eyes = DisplayEyes(maxSide: max(provider.pictureMaxSide, [nil, .steps].contains(provider.live?.way) ? 640 : LiveBrain.side), excluding: [bundleID]) { gate.mayLook(bundleID: $0, windowTitle: $1) }
+    let live = provider.live.map { LiveBrain(chat, $0, eyes: eyes) }
+    var parts = Parts(eyes: eyes,
                       map: names.map { names in SeenMap(map) { names.saw($0) } } ?? map, motor: MacMotor(map: map, poster: CGEventPoster(stepAside: stepAside, comeBack: comeBack), apps: MacAppControl()), person: PersonWatcher(), ears: ears,
-                      brain: brain, reflex: reflex, gate: gate)
-    parts.newTask = { brain.beginTask() }
+                      brain: live ?? chat, reflex: reflex, gate: gate)
+    parts.newTask = { chat.beginTask() }
+    parts.watching = live?.watching()
     parts.spent = { try? sharedSpend.today().usd }
+    parts.jobs = JobFile(file: MacSession.jobs)
     var loop = LoopConfig()
     loop.headStart = config.headStart
     loop.brainIsHere = provider.isOnThisMac

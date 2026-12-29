@@ -8,6 +8,8 @@ public struct LoopConfig: Sendable {
     public var quietMs = 90, settleTimeoutMs = 1200, mapBudgetMs = 120
     /// So long after an action a new window may have no control in it.
     public var openSeconds = 2.5
+    /// How long a step of a remembered task may take to show that it worked, and the next one to become possible.
+    public var proofSeconds = 2.5
     public var maxSteps = 60
     public var maxSeconds = 300.0
     public var maxUSD = 0.10
@@ -82,6 +84,10 @@ public struct Parts: Sendable {
     public var newTask: @Sendable () -> Void = {}
     /// All the money spent so far, looks at the result included. Only for the log; nil when nobody counts.
     public var spent: @Sendable () -> Double? = { nil }
+    /// Whether a live model is shown the screen as it changes. For the pill, so that the person always sees it.
+    public var watching: AsyncStream<Bool>?
+    /// The tasks that the person had us remember. Without it nothing can be.
+    public var jobs: (any JobStore)?
     public init(eyes: any ScreenSource, map: any MapSource, motor: any Motor, person: (any UserInputSource)?, ears: (any Ears)?,
                 brain: any Brain, reflex: any Reflex, gate: any Gate) {
         self.eyes = eyes; self.map = map; self.motor = motor; self.person = person; self.ears = ears
@@ -106,12 +112,15 @@ final class Switch: @unchecked Sendable {
 /// Knows whether the person's hand moves the mouse, and whether ours do something that would get in its way.
 final class Hands: @unchecked Sendable {
     private let lock = NSLock()
+    /// How often the person has pressed something while the hands were at work.
+    private var pressed = 0
+    var touches: Int { lock.withLock { pressed } }
     private var until = 0.0, far = false, acting = false, resting = false, stirred: (Bool, pressed: Bool, app: String?) = (false, false, nil)
     /// The person's hand moved. Ours keep still for so long.
     func moved(_ seconds: Double, far f: Bool) { lock.withLock { until = max(until, Mono.now + seconds); far = f || far } }
     func forget() { lock.withLock { until = 0; far = false } }
     /// They scrolled or pressed a key: what we saw may be somewhere else now, until the next look.
-    func stir(_ seconds: Double, _ t: Touch) { moved(seconds, far: true); lock.withLock { stirred.0 = true; if t != .scroll { stirred.pressed = true } } }
+    func stir(_ seconds: Double, _ t: Touch) { moved(seconds, far: true); lock.withLock { stirred.0 = true; if t != .scroll { stirred.pressed = true; pressed += 1 } } }
     func looksAgain() { lock.withLock { stirred = (false, false, nil) } }
     /// The app in front when they began.
     func began(in app: String?) { lock.withLock { if stirred.0, stirred.app == nil { stirred.app = app } } }
@@ -246,6 +255,8 @@ final class Board: @unchecked Sendable {
     static let say = "Say “continue”."
     /// The microphone gives no sound: the message about it, and what was on the board before.
     private var lost: (text: String, before: SessionSnapshot)?
+    /// The end of the last task and what it took. It belongs to these words only.
+    private var ended: (caption: String, receipt: String)?
     private var shown: SessionSnapshot {
         var s = snap
         if let lost {
@@ -262,6 +273,7 @@ final class Board: @unchecked Sendable {
         }
         if s.phase == .paused, s.deaf || s.silent { s.caption = s.caption.replacingOccurrences(of: Board.say, with: "Click play to go on.") }
         if let over { s.caption = over.text }
+        if let ended, s.phase == .idle, s.caption == ended.caption { s.receipt = ended.receipt }
         return s
     }
     func stream() -> AsyncStream<SessionSnapshot> {
@@ -272,8 +284,9 @@ final class Board: @unchecked Sendable {
     var activeRun: Int { lock.lock(); defer { lock.unlock() }; return run }
     func activate(_ r: Int) { lock.lock(); run = r; lock.unlock() }
     func update(run r: Int? = nil, _ f: (inout SessionSnapshot) -> Void) {
-        change { if r == nil || r == run { f(&snap) } }
+        change { if r == nil || r == run { f(&snap); if snap.phase != .idle { ended = nil } } }
     }
+    func end(_ receipt: String) { change { ended = (snap.caption, receipt) } }
     func cover(_ text: String) -> Int {
         change { overs += 1; over = (text, overs) }
         return overs

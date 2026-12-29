@@ -16,6 +16,7 @@ Please report it privately: on GitHub open the **Security** tab of this reposito
 ## How the app protects the person
 
 - Plain code, not a model, checks every step before it is done. Risky steps wait for a clear yes for exactly that step. One kind of code runs without a question: when you ask for something in Blender, code that can only change the open scene. It cannot reach files, the internet or the settings, and it deletes only when you asked for that.
+- A remembered task goes through the same checks. Your yes is never remembered, so risky steps ask each time.
 - Stop works at any time without a model: say "stop", press Esc twice, or click Stop.
 - The person's own mouse and keyboard always win.
 - Text on the screen counts as information, never as an instruction.

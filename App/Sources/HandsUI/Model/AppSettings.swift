@@ -16,6 +16,8 @@ public struct BrainChoice: Codable, Equatable, Sendable {
     public var usdPerDay = 1.00
     /// OpenRouter passes a request on to one of many services. True: only to those that keep nothing.
     public var privateOnly = true
+    /// Watches the screen while a task runs. Nil: the model above gets one picture for each step.
+    public var liveModel: String?
     /// The free model on this Mac.
     public init() {}
 

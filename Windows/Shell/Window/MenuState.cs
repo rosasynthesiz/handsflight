@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace HandsFlight
 {
-    enum MenuItem { Listen, Silence, Pause, Resume, Stop, Type, Ears, Model, Setup, Quit }
+    enum MenuItem { Listen, Silence, Pause, Resume, Remember, Stop, Type, Jobs, Ears, Model, Setup, Quit }
 
     /// The menu for one snapshot: which lines it has.
     sealed class MenuState
@@ -39,9 +39,10 @@ namespace HandsFlight
             else if (s.Phase is Phase.Off or Phase.Failed || (s.Deaf && !running)) items.Add(MenuItem.Listen);
             else { items.Add(s.Phase == Phase.Paused ? MenuItem.Resume : MenuItem.Pause); items.Add(s.Deaf ? MenuItem.Listen : MenuItem.Silence); }
             if (s.CanGoOn && s.Phase == Phase.Idle) { items.Remove(MenuItem.Pause); items.Insert(0, MenuItem.Resume); }
+            if (s.CanRemember && s.Phase == Phase.Idle) items.Insert(0, MenuItem.Remember);
             if (running) items.Insert(0, MenuItem.Stop);
             if (typesOnly) items.RemoveAll(i => i is MenuItem.Listen or MenuItem.Silence);
-            items.AddRange(new[] { MenuItem.Type, MenuItem.Ears, MenuItem.Model, MenuItem.Setup, MenuItem.Quit });
+            items.AddRange(new[] { MenuItem.Type, MenuItem.Jobs, MenuItem.Ears, MenuItem.Model, MenuItem.Setup, MenuItem.Quit });
             return new MenuState { Title = title, Items = items };
         }
 
@@ -51,8 +52,10 @@ namespace HandsFlight
             MenuItem.Silence => "Stop listening",
             MenuItem.Pause => "Pause",
             MenuItem.Resume => "Resume",
+            MenuItem.Remember => "Remember the last task",
             MenuItem.Stop => "Stop this task",
             MenuItem.Type => "Type a request\u2026",
+            MenuItem.Jobs => "Remembered tasks\u2026",
             MenuItem.Ears => "Ears\u2026",
             MenuItem.Model => "Model\u2026",
             MenuItem.Setup => "Setup\u2026",

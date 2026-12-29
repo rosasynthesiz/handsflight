@@ -1,5 +1,6 @@
 import Foundation
 import HandsCore
+import HandsPretendServer
 import HandsSim
 import PretendShell
 import Testing
@@ -20,6 +21,23 @@ import Testing
         s.wire.send("hello", ["wire": 2, "version": "9.0.0"])
         #expect(await s.next("state")?.fields.string("problem")?.contains("same version") == true)
         #expect(await s.child.exitCode(within: 3) == 2)
+    }
+
+    /// A whole task over one open line. The pill says so while the model watches, and not afterwards.
+    @Test func aLiveModelDoesTheSteps() async throws {
+        let watching = Box<[Bool]>([]), started = Box<PretendShell?>(nil)
+        let report = await Bench.run([try #require(SimTask.named("save-then-open"))]) { p in
+            var o = PretendShell.Options()
+            o.live = true
+            let shell = try PretendShell(p, options: o)
+            shell.watch { m in if m.kind == "state" { watching.change { $0.append(m.fields.isOn("watching")) } } }
+            started.change { $0 = shell }
+            return shell
+        }
+        #expect(report.runs.first?.success == true && report.runs.first?.usd == 0)
+        let seen = try #require(started.value).model.seen
+        #expect(seen.live > 0 && seen.pictures > 0 && seen.still == 0)
+        #expect(watching.value.contains(true) && watching.value.last == false)
     }
 
     @Test func nonsenseOnThePipeEndsIt() async throws {
@@ -48,6 +66,63 @@ import Testing
         #expect(await s.close() == 0)
     }
 
+    /// Without a session: the list is in the window with the settings.
+    @Test func itListsAndRemovesRememberedTasks() async throws {
+        let s = try BareShell(), folder = FileManager.default.temporaryDirectory.appendingPathComponent("handsflight-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func ask(_ kind: String, _ f: [String: Any] = [:]) async throws -> Fields { try await s.wire.ask(kind, f, within: 5).fields }
+        for kind in ["jobs", "removeJob", "removeJobs"] {
+            await #expect(throws: WireError.refused("The settings have not come yet.")) { try await ask(kind) }
+        }
+        let store = JobFile(file: folder.appendingPathComponent("jobs.json"), now: { Date(timeIntervalSince1970: 1_900_000_000.4) })
+        let made = Date(timeIntervalSince1970: 1_800_000_000)
+        let jobs = ["open the door", "set the font to Menlo"].map { Job(words: $0, appName: "Notes", bundleID: "notes.exe", steps: [JobStep(.key, in: "notes.exe", text: "ctrl+b", signs: [.window])], made: made) }
+        for j in jobs { try store.add(j) }
+        store.ran(jobs[0].id, well: false); store.ran(jobs[0].id, well: false)
+        s.wire.send("settings", ["folder": folder.path])
+        let all = try await ask("jobs").list("jobs")
+        #expect(all.map { $0.text("words") } == ["set the font to Menlo", "open the door"] && all.map { $0.text("app") } == ["Notes", "Notes"])
+        #expect(all.map { UUID(uuidString: $0.text("id")) } == [jobs[1].id, jobs[0].id] && all.map { $0.number("made") } == [1_800_000_000, 1_800_000_000])
+        #expect(all.map { $0.number("lastRun") } == [nil, 1_900_000_000] && all.map { $0.int("runs") } == [0, 2] && all.map { $0.isOn("off") } == [false, true])
+        #expect(all.allSatisfy { $0.all["steps"] == nil })
+        _ = try await ask("removeJob", ["job": jobs[1].id.uuidString])
+        #expect(try await ask("jobs").list("jobs").map { $0.text("words") } == ["open the door"])
+        // It is gone already, which is what was wanted.
+        _ = try await ask("removeJob", ["job": jobs[1].id.uuidString])
+        for f in [[:], ["job": "nonsense"]] {
+            await #expect(throws: WireError.refused("That task could not be found.")) { try await ask("removeJob", f) }
+        }
+        #expect(try await ask("jobs").list("jobs").count == 1)
+        _ = try await ask("removeJobs")
+        #expect(try await ask("jobs").list("jobs").isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("jobs.json").path))
+        #expect(await s.close() == 0)
+    }
+
+    @Test func aTaskIsRememberedAndRunsAgainWithoutTheModel() async throws {
+        let (p, shell) = try practice("popup"), now = Box(SessionSnapshot()), wasFromMemory = Box(false)
+        let watching = Task { for await s in shell.snapshots() { now.change { $0 = s }; if s.fromMemory { wasFromMemory.change { $0 = true } } } }
+        defer { watching.cancel() }
+        await shell.start(deaf: true)
+        shell.submit("set the font to Menlo")
+        #expect(await until(10) { now.value.canRemember && now.value.phase == .idle })
+        #expect(p.world.state.value("font") == "Menlo" && !wasFromMemory.value)
+        shell.remember()
+        #expect(await until(5) { now.value.caption == "I will remember that. Say the same words to do it again." && !now.value.canRemember })
+        let list = try await shell.wire.ask("jobs", within: 5).fields.list("jobs")
+        #expect(list.map { $0.text("words") } == ["set the font to Menlo"])
+        let asked = shell.model.seen.still
+        #expect(asked > 0)
+        p.world.update { $0.values["font"] = "Helvetica" }
+        shell.submit("Set the font to Menlo.")
+        #expect(await until(10) { p.world.state.value("font") == "Menlo" && now.value.phase == .idle && now.value.fromMemory })
+        #expect(shell.model.seen.still == asked, "no model was asked")
+        #expect(try await shell.wire.ask("jobs", within: 5).fields.list("jobs").first?.int("runs") == 1)
+        let log = try String(contentsOf: shell.log, encoding: .utf8)
+        #expect(!log.contains("Menlo") && !log.lowercased().contains("font"))
+        await shell.shutdown()
+    }
+
     @Test func itListsAndChecksModelsWithTheKeyOfTheShell() async throws {
         let p = Bench.parts(for: try #require(SimTask.named("open-app")))
         let model = PretendModel(p.brain, scale: 1, maps: { [] }, frame: { nil }), keys = Box(0)
@@ -69,6 +144,31 @@ import Testing
         let key = try await s.wire.ask("checkKey", ["provider": noModel], within: 5).fields
         #expect(key.isOn("untold") && !key.isOn("ok"), "this one shows its list to everybody")
         #expect(keys.value == 4, "and the second question goes without the key")
+        await #expect(throws: WireError.refused("Choose a live model first.")) { try await s.wire.ask("checkLive", ["provider": provider], within: 5) }
+        #expect(await s.close() == 0)
+    }
+
+    /// A service that opens a line, and one that does not.
+    @Test func itTriesALiveModel() async throws {
+        let said = Box<[String]>([]), isOpen = Box(true)
+        let server = Server { r, c, _ in
+            guard isOpen.value, r.path.hasPrefix("/v1/realtime?model=watcher") else { c.head(404); return c.finish() }
+            let t = c.talk(r)
+            t.say(["type": "session.created"])
+            while let m = t.hearJSON() {
+                said.change { $0.append(m["type"] as? String ?? "") }
+                t.say(["type": "session.updated"])
+            }
+        }
+        let s = try BareShell { _ in [:] }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("handsflight-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        s.wire.send("settings", ["folder": folder.path])
+        let provider = ["name": "Practice", "baseURL": server.url, "live": "watcher"]
+        #expect(try await s.wire.ask("checkLive", ["provider": provider], within: 10).fields.isOn("ok"))
+        #expect(said.value == ["session.update"], "nothing is asked and nothing is shown")
+        isOpen.change { $0 = false }
+        await #expect(throws: WireError.refused("This live model was not found at Practice.")) { try await s.wire.ask("checkLive", ["provider": provider], within: 10) }
         #expect(await s.close() == 0)
     }
 

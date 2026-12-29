@@ -330,6 +330,8 @@ public struct CommandReflex: Reflex {
         if Words.pause.contains(loose) || Words.pause.contains(Self.bare(words)) || Self.waitsAWhile(words) || Self.waitsTwice(words) { return .pause }
         if Words.resume.contains(loose) { return .resume }
         if Words.undo.contains(loose) { return .undo }
+        if Words.remember.contains(strict) { return .remember }
+        if Words.forget.contains(strict) { return .forget }
         return nil
     }
 

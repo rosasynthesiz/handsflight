@@ -14,7 +14,7 @@ import HandsUI
     private lazy var typeWindow = TypeWindow { [weak self] in self?.keeper.submit($0, byHand: $1) }
     private lazy var status = StatusItem(model: pill, store: store) { [weak self] in self?.menu($0) }
     private lazy var setup = SetupModel(store: store, probe: permissions, lister: LiveModels(), keys: OwnKeys(), ears: LiveEars(), fetcher: OllamaPull(),
-                                         programs: MacPrograms(), notice: Self.notice, taken: HotKeyCenter.usedByMacOS)
+                                         programs: MacPrograms(), jobs: JobFile(file: MacSession.jobs), notice: Self.notice, taken: HotKeyCenter.usedByMacOS)
     private lazy var setupWindow = SetupWindow(model: setup, pill: pill, listen: { [weak self] in self?.keeper.listen() },
                                                type: { [weak self] in self?.type() },
                                                closed: { [weak self] in self?.setup.leave(); self?.keeper.settingsMayHaveChanged(); self?.setUp() })
@@ -56,6 +56,9 @@ import HandsUI
                 openSetup(.ears, why: "Choose how HandsFlight should hear you, then it is ready again.")
             } else if store.value.listening {
                 keeper.listen()
+            } else {
+                // The first words are then heard at once.
+                earsEngine(store.value.ears, dailyUSD: nil)?.getReady()
             }
         }
     }
@@ -153,7 +156,11 @@ import HandsUI
         case .pause: pill.session.pause()
         case .resume: pill.resume()
         case .stop: pill.stop()
+        case .remember: pill.remember()
         case .type: type()
+        case .jobs:
+            setup.openJobs()
+            setupWindow.show()
         case .ears: openSetup(.ears)
         case .model: openSetup(.model)
         case .setup:

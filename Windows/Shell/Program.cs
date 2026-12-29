@@ -47,6 +47,7 @@ namespace HandsFlight
             if (Array.IndexOf(args, "--soft") >= 0) System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
             // The window measures its words with the font that draws them.
             PillLayout.Measure = Letters.Lines;
+            PillLayout.Width = text => Letters.Width(text, TextSize.Small);
             for (var i = 0; i + 1 < args.Length; i++)
                 if (args[i] == "--previews") { Previews.Write(Path.GetFullPath(args[i + 1])); return 0; }
 

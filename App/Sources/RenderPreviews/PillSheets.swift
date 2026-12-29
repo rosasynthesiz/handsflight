@@ -4,6 +4,9 @@ import SwiftUI
 
 private let moment = 100.0
 
+private func live(_ s: SessionSnapshot) -> SessionSnapshot { var s = s; s.watching = true; return s }
+private func paid(_ words: String, _ receipt: String) -> SessionSnapshot { var s = SessionSnapshot(phase: .idle, caption: words); s.receipt = receipt; return s }
+private func known(_ words: String, _ receipt: String) -> SessionSnapshot { var s = paid(words, receipt); s.canRemember = true; return s }
 private func question(_ text: String, left: Double) -> SessionSnapshot.Question {
     .init(text: text, expires: moment + left)
 }
@@ -24,6 +27,8 @@ private let shots: [(String, [SessionSnapshot])] = [
                 .init(phase: .hearing, heard: "the old one", level: 0.05, note: .init(.question, "Which file? There are two: budget.xlsx and budget-old.xlsx.", heard: "delete the budget file")),
                 .init(phase: .idle, note: .init(.answer, "இந்தப் பக்கம் மின்கட்டணம் பற்றியது. கடைசி தேதி ஜனவரி 5. மொத்தம் 1,240 ரூபாய். ஆன்லைனில் கட்டினால் கூடுதல் கட்டணம் இல்லை. தாமதமானால் நாளொன்றுக்குப் பத்து ரூபாய் சேரும்.", heard: "இந்தப் பேஜ்ல என்ன எழுதி இருக்கு"))]),
     ("1-rest", [.init(phase: .idle), .init(phase: .idle, caption: "முடிந்தது. சஃபாரி திறக்கப்பட்டது.")]),
+    ("1-receipt", [paid("Calculator is open.", "0.4 s"), paid("The three files are in the folder Holiday.", "12 s · $0.0002")]),
+    ("1-bookmark", [known("A new note is open.", "4.2 s · $0.0002"), known("The three files are in the folder Holiday.", "12 s · $0.0002"), paid("A new note is open.", "0.4 s · from memory")]),
     ("2-hearing", [.init(phase: .hearing, heard: "Open my notes and add milk to the shopping list", level: 0.1),
                    .init(phase: .hearing, heard: "ப்ரியாவுக்கு நாளைக்குக் காலையில் பத்து மணிக்குச் சந்திக்கலாம் என்று ஒரு செய்தி அனுப்பிவிட்டு அப்புறம் நாட்காட்டியில் சேர்த்துவிடு", level: 0.02),
                    .init(phase: .hearing),
@@ -32,6 +37,8 @@ private let shots: [(String, [SessionSnapshot])] = [
                     .init(phase: .thinking, heard: "சஃபாரியில் வானிலை பார்", startedAt: 1)]),
     ("4-acting", [.init(phase: .acting, caption: "Opening Notes", startedAt: 1),
                   .init(phase: .acting, caption: "குறிப்புகளில் பால் சேர்க்கிறேன்", startedAt: 1)]),
+    ("4-live", [live(.init(phase: .acting, caption: "Opening Notes", startedAt: 1)),
+                live(.init(phase: .thinking, caption: "Reading the page about the night trains to the coast", startedAt: 1))]),
     ("5-asking", [.init(phase: .confirming, question: question("Send “Running ten minutes late” to Priya?", left: 13), startedAt: 1),
                   .init(phase: .confirming, question: question("“பத்து நிமிடம் தாமதமாகும்” என்று ப்ரியாவுக்கு அனுப்பவா?", left: 6), startedAt: 1)]),
     ("6-paused", [.init(phase: .paused, caption: "You took over. Say “continue”.", startedAt: 1),

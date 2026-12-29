@@ -7,8 +7,8 @@ import HandsCore
 /// Any vision model behind an OpenAI-compatible `/chat/completions`.
 public final class ChatBrain: Brain, @unchecked Sendable {
     public let config: ProviderConfig
-    private let spend: SpendGuard
-    private let trace: Trace
+    let spend: SpendGuard
+    let trace: Trace
     private let session: URLSession
     private let askKey: (@Sendable (_ name: String) async -> String?)?
     var assumedPrices: ProviderConfig.Prices?
@@ -74,7 +74,7 @@ public final class ChatBrain: Brain, @unchecked Sendable {
         if isOpenRouter && config.key == nil { throw BrainError.noKey(name: "OPENROUTER_API_KEY", file: "") }
     }
 
-    private func readKey() async throws -> String? {
+    func readKey() async throws -> String? {
         guard let askKey, let name = config.key?.name else { return try config.readKey() }
         let key = await askKey(name)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         try Task.checkCancellation()
@@ -109,10 +109,13 @@ public final class ChatBrain: Brain, @unchecked Sendable {
         return models.sorted { ($0.usdPerMinute ?? .infinity, $0.id) < ($1.usdPerMinute ?? .infinity, $1.id) }
     }
 
-    public func act(_ request: BrainRequest) -> AsyncThrowingStream<BrainEvent, Error> {
+    public func act(_ request: BrainRequest) -> AsyncThrowingStream<BrainEvent, Error> { act(request, seen: []) }
+
+    /// - Parameter seen: how the screen looked since the last answer, the oldest first.
+    func act(_ request: BrainRequest, seen: [LiveBrain.Seen]) -> AsyncThrowingStream<BrainEvent, Error> {
         AsyncThrowingStream { out in
             let task = Task.detached(priority: .userInitiated) { [self, os = OS.here] in
-                do { try await OS.$here.withValue(os) { try await runAct(request, out) }; out.finish() }
+                do { try await OS.$here.withValue(os) { try await runAct(request, seen, out) }; out.finish() }
                 catch { out.finish(throwing: error) }
             }
             out.onTermination = { _ in task.cancel() }
@@ -148,15 +151,24 @@ public final class ChatBrain: Brain, @unchecked Sendable {
         var billable = false
     }
 
-    private func prepare(_ r: BrainRequest, system: String, stream: Bool, maxTokens: Int) async throws -> Prepared {
+    private func prepare(_ r: BrainRequest, _ seen: [LiveBrain.Seen] = [], system: String, stream: Bool, maxTokens: Int) async throws -> Prepared {
         let frame = config.pictureMaxSide > 0 ? r.frame.map { Prompt.scaled($0, maxSide: config.pictureMaxSide) } : nil
         let history = Prompt.history(r, frame: frame, coordinates: config.coordinates)
         let screen = [AppTips.text(for: r.map?.bundleID), Prompt.screen(map: r.map, frame: frame, coordinates: config.coordinates)].compactMap { $0 }.joined(separator: "\n\n")
         var content: [[String: Any]] = [["type": "text", "text": history]]
         var imageTokens = 0
-        if let frame, let jpeg = await Prompt.encodeJPEG(frame.image, quality: config.jpegQuality) {
+        func add(_ jpeg: Data, _ tokens: Int) {
             content.append(["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + jpeg.base64EncodedString()]])
-            imageTokens = frame.image.width * frame.image.height / 750
+            imageTokens += tokens
+        }
+        if let frame, let jpeg = await Prompt.encodeJPEG(frame.image, quality: config.jpegQuality) {
+            let now = Mono.now
+            for s in seen {
+                content.append(["type": "text", "text": String(format: "Live picture, %.1f s ago:", max(0, now - s.time))])
+                add(s.jpeg, s.tokens)
+            }
+            if !seen.isEmpty { content.append(["type": "text", "text": "The screen now:"]) }
+            add(jpeg, frame.image.width * frame.image.height / 750)
         }
         content.append(["type": "text", "text": screen])
         try Task.checkCancellation()
@@ -205,9 +217,9 @@ public final class ChatBrain: Brain, @unchecked Sendable {
         return r
     }
 
-    private func runAct(_ r: BrainRequest, _ out: AsyncThrowingStream<BrainEvent, Error>.Continuation) async throws {
+    private func runAct(_ r: BrainRequest, _ seen: [LiveBrain.Seen], _ out: AsyncThrowingStream<BrainEvent, Error>.Continuation) async throws {
         func ready() async throws -> Prepared {
-            try await prepare(r, system: Prompt.system(config.coordinates), stream: true, maxTokens: AppTips.outputTokens(config.maxOutputTokens, for: r.map?.bundleID))
+            try await prepare(r, seen, system: Prompt.system(config.coordinates, live: config.live?.way == .steps ? .steps : nil), stream: true, maxTokens: AppTips.outputTokens(config.maxOutputTokens, for: r.map?.bundleID))
         }
         // `lost` is what a try cost that was given up. It belongs to the price of the answer.
         var p = try await ready(), emitted = false, lost = 0.0
@@ -289,7 +301,7 @@ public final class ChatBrain: Brain, @unchecked Sendable {
                 if case .unreadable(let line) = event {
                     trace.mark("brain.unreadable", ["words": Double(line.split(whereSeparator: \.isWhitespace).count)], tag: cut + LineParser.shape(line))
                 }
-                emit(event)
+                emit(lines.explained(event))
             }
         }
         // Cancelled before the answer began: the server may still charge for the input.

@@ -14,7 +14,8 @@ private struct Said: LocalizedError, RetryHint { var errorDescription: String?; 
 private struct Lister: ModelLister {
     var fails: String?
     var names: [String]?
-    var isClosed = false
+    var isClosed = false, live: String?
+    func tryLive(_ brain: BrainChoice) async throws { if let live { throw Said(errorDescription: live) } }
     func models(for brain: BrainChoice) async throws -> [ModelInfo] {
         if isClosed { throw NotRunning(brain.program?.name ?? "") }
         if let fails { throw Said(errorDescription: fails) }
@@ -120,20 +121,34 @@ private let sampleNotice = "HandsFlight is open source under the MIT License. It
 
 @MainActor private func setup(_ change: (inout AppSettings) -> Void, allowed: Set<Permission> = [], aside: SetupModel.Aside? = nil,
                               snapshot: SessionSnapshot = .init(), keys: Keys = Keys(end: "1a2b"), lister: Lister = Lister(), ears: Ears = Ears(), fetcher: Fetcher = Fetcher(), hasProgram: Bool = true,
-                              mine: String = "en-IN", notice: String? = sampleNotice, then: @escaping (SetupModel) -> Void = { _ in }) -> some View {
+                              mine: String = "en-IN", notice: String? = sampleNotice, jobs: Shelf? = nil, then: @escaping (SetupModel) -> Void = { _ in }) -> some View {
     let defaults = UserDefaults(suiteName: "io.github.handsflight.HandsFlight.previews")!
     defaults.removePersistentDomain(forName: "io.github.handsflight.HandsFlight.previews")
     defer { defaults.removePersistentDomain(forName: "io.github.handsflight.HandsFlight.previews") }
     let store = SettingsStore(defaults)
     change(&store.value)
-    let model = SetupModel(store: store, probe: Probe(yes: allowed), lister: lister, keys: keys, ears: ears, fetcher: fetcher, programs: Programs(here: hasProgram), notice: notice, mine: [mine])
+    let model = SetupModel(store: store, probe: Probe(yes: allowed), lister: lister, keys: keys, ears: ears, fetcher: fetcher, programs: Programs(here: hasProgram), jobs: jobs, notice: notice, mine: [mine])
     model.aside = aside
+    if jobs != nil { model.openJobs() }
     then(model)
     let pill = PillModel(session: DemoSession())
     pill.apply(snapshot)
     return SetupView(model: model, pill: pill, listen: {}, type: {})
         .task { await model.watchPermissions() }
         .environment(\.previewBackdrop, AnyView(Color(white: 0.9)))
+}
+
+/// Remembered tasks to look at.
+private final class Shelf: JobStore {
+    private let jobs: [Job]
+    init(_ jobs: [(words: String, app: String, runs: Int)]) {
+        self.jobs = jobs.map { var j = Job(words: $0.words, appName: $0.app, bundleID: "", steps: []); j.runs = $0.runs; j.isOff = $0.app == "Finder"; return j }
+    }
+    func all() -> [Job] { jobs }
+    func add(_ job: Job) {}
+    func remove(_ id: UUID) {}
+    func removeAll() {}
+    func ran(_ id: UUID, well: Bool) {}
 }
 
 @MainActor func setupSheets() {
@@ -191,6 +206,16 @@ private let sampleNotice = "HandsFlight is open source under the MIT License. It
     pair("03-brain-offline") { setup(cloud, keys: Keys(end: "1a2b", answer: .offline)) }
 
     pair("04-model") { setup { $0.setupStep = .model; $0.brain = .cloud; $0.brain.model = "deepseek/deepseek-v4.1-flash-1214" } }
+    pair("04-model-live") { setup({ $0.setupStep = .model; $0.brain = .cloud; $0.brain.model = "deepseek/deepseek-v4.1-flash-1214" }) { m in Task { await m.watch(with: m.liveModels[1].id) } } }
+    pair("04-model-live-same") { setup({ $0.setupStep = .model; $0.brain = .cloud; $0.brain.model = "deepseek/deepseek-v4.1-flash-1214" }) { m in Task { await m.watch(with: LiveModel.same.id) } } }
+    pair("04-model-live-google") {
+        setup({ $0.setupStep = .model; $0.brain = .cloud; $0.brain.address = "https://generativelanguage.googleapis.com/v1beta/openai"; $0.brain.model = "gemini-3.8-flash" }) { m in Task { await m.watch(with: m.liveModels[1].id) } }
+    }
+    pair("04-model-mac-live") { setup({ $0.setupStep = .model }) { m in Task { await m.watch(with: LiveModel.same.id) } } }
+    pair("04-model-live-trouble") {
+        setup({ $0.setupStep = .model; $0.brain = .cloud; $0.brain.model = "deepseek/deepseek-v4.1-flash-1214" },
+              lister: Lister(live: "OpenRouter did not open this live model. The limit of the key may be too low: leave at least $1 on it.")) { m in Task { await m.watch(with: m.liveModels[2].id) } }
+    }
     pair("04-model-all") { setup({ $0.setupStep = .model; $0.brain = .cloud; $0.brain.model = "anthropic/claude-opus-5.6" }) { $0.show = .all } }
     pair("04-model-free") { setup({ $0.setupDone = true; $0.brain = .cloud; $0.brain.model = "google/gemma-4-31b-it:free" }) { $0.open(.model) } }
     pair("04-model-mac") { setup { $0.setupStep = .model } }
@@ -255,6 +280,8 @@ private let sampleNotice = "HandsFlight is open source under the MIT License. It
     pair("privacy-passed-on") { setup({ $0.brain.model = "gpt-oss:120b-cloud" }, aside: .privacy) }
     pair("privacy-passed-on-2", scrolled: 330) { setup({ $0.brain.model = "gpt-oss:120b-cloud" }, aside: .privacy) }
     pair("shortcuts-refused") { setup({ _ in }, aside: .shortcuts) { $0.record(.type); $0.pressed(8, [.command]) } }
+    pair("08-tasks") { setup({ $0.setupDone = true }, jobs: Shelf([("open my notes and start a new note", "Notes", 12), ("show me the displays settings", "System Settings", 1), ("sort this folder by date", "Finder", 3)])) }
+    pair("08-tasks-none") { setup({ $0.setupDone = true }, jobs: Shelf([])) }
     pair("shortcuts") { setup({ _ in }, aside: .shortcuts) }
     // A model may have written its settings after its picture was taken.
     UserDefaults.standard.removePersistentDomain(forName: "io.github.handsflight.HandsFlight.previews")

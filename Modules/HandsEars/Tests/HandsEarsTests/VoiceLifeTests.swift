@@ -91,6 +91,23 @@ import Testing
         #expect(await until { fake.stops == 1 })
     }
 
+    /// Whoever turns the listening off and on again does not wait a second time.
+    @Test func aModelThatLingersIsThereAtOnce() async throws {
+        let fake = FakeModel(), model = VoiceModel(fake, keep: 0.4, lingers: true), timing = EarsTiming(endSilence: 0.45, unfinishedSilence: 0.9)
+        model.getReady()
+        model.getReady()
+        #expect(await until { fake.starts == 1 })
+        for _ in 0..<3 {
+            let ears = LocalEars(feed: FakeFeed(), model: model, timing: timing)
+            try await ears.start()
+            // Longer than it is kept without anybody: an older clock must not end it now.
+            try await Task.sleep(for: .milliseconds(300))
+            await ears.stop()
+        }
+        #expect(fake.starts == 1 && fake.stops == 0)
+        #expect(await until { fake.stops == 1 })
+    }
+
     #if !os(Windows)
     /// The ears can fail a moment after the start, when the load is only about to start its program.
     @Test func aLoadThatWasEndedLeavesNoProgram() async throws {

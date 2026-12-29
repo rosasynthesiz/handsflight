@@ -51,6 +51,8 @@ final class Work: @unchecked Sendable {
         var opened: [String] = [], wrote: [String] = [], tapped = "", written = "", whole = "", tried = (words: 0, all: Tries())
         var isLeft = false, hasWaited = false, isOver = false, brainFailed = false, reason: String?
         var steps = 0, earlier = 0, usd = 0.0, effects = 0, acted = 0, checks = 0
+        /// The remembered task that it is, and whether no model was needed so far.
+        var job: UUID?, isByHeart = false
     }
     private let lock = NSLock()
     private var s: State
@@ -63,16 +65,18 @@ final class Work: @unchecked Sendable {
     let origin: Work?
     /// What `Parts.spent` said when the task began.
     private let before: Double?
+    /// So that the person can have it remembered.
+    let tape: Tape
 
-    init(_ said: [Sentence], history: [Turn] = [], script: [Action]? = nil, typed: Bool = false, spent: Double? = nil) {
+    init(_ said: [Sentence], history: [Turn] = [], script: [Action]? = nil, typed: Bool = false, spent: Double? = nil, tape: Tape = Tape()) {
         s = State(said: said, turns: history + said.dropFirst().map { Turn(.user, $0.text) }, start: history.count)
         s.acted = history.count { $0.who == .hands }
-        self.typed = typed; before = spent; origin = nil
+        self.typed = typed; before = spent; origin = nil; self.tape = tape
         isSimple = script != nil; isSmall = Self.isSmall(script)
     }
     init(copyOf w: Work) {
         s = w.with { $0 }
-        typed = w.typed; isSimple = w.isSimple; isSmall = w.isSmall; before = w.before; origin = w
+        typed = w.typed; isSimple = w.isSimple; isSmall = w.isSmall; before = w.before; origin = w; tape = w.tape
     }
     /// A formula to which something can still be added. After "=SUM(A1:A9)" a click goes to another cell.
     private static func isOpenFormula(_ s: String) -> Bool {
@@ -252,10 +256,19 @@ final class Work: @unchecked Sendable {
         }
     }
     func log(_ tag: String, spent: Double?) {
-        // The brain tells the price of its steps only. The difference also holds the looks at the result.
-        let paid = if let spent, let before { max(usd, spent - before) } else { usd }
+        let paid = paid(spent)
         Trace.shared.mark("task", ["ms": Mono.ms(since: startedAt).rounded(), "steps": Double(steps), "actions": Double(effects), "usd": paid], tag: tag)
     }
+    /// The brain tells the price of its steps only. The difference also holds the looks at the result.
+    private func paid(_ spent: Double?) -> Double { if let spent, let before { max(usd, spent - before) } else { usd } }
+    /// For the person: what the task took until now.
+    func receipt(spent: Double?) -> String { Receipt.words(seconds: Mono.now - startedAt, usd: paid(spent), fromMemory: isByHeart) }
+    /// Said once, and never paused or corrected.
+    var isOneGo: Bool { with { $0.said.count == 1 && $0.old == 0 } }
+    var job: UUID? { with { $0.job } }
+    var isByHeart: Bool { with { $0.isByHeart } }
+    func runs(_ job: Job) { with { $0.job = job.id; $0.isByHeart = true } }
+    func handsOver() { with { $0.isByHeart = false } }
     var steps: Int { with { $0.steps } }
     /// Steps since the person last told a stopped task to go on. That word allows as many again; the money limit stays.
     var stepsNow: Int { with { $0.steps - $0.earlier } }

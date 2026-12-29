@@ -8,7 +8,10 @@ The first version.
 
 - Tell it what you need, by voice or by keyboard, and it works in your apps: clicks, typing, scrolling, menus and windows.
 - Your choice of model for listening and for thinking: offline AI on your own computer, or a service with your own API key.
+- It can watch the screen live while it works, with the model you already have or with a live one: GPT Realtime, Gemini Live or Qwen Omni Realtime. Off until you turn it on.
 - Simple commands work without a model.
+- Remembered tasks: say "remember that" after a task that worked, and the same words do it again without a model. Every step is checked, and risky ones still ask.
+- The pill shows what a task took: its time, and its cost when a service charges for it.
 - It asks before it sends, pays, deletes or runs something. "Stop", Esc twice and the Stop button end a task at once.
 - Windows of password managers, banks and private browsing are cut out of the pictures.
 - A money limit for each task and each day.

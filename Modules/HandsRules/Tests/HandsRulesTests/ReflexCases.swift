@@ -86,6 +86,10 @@ let reflexCases: [ReflexCase] = [
     c("no", .no), c("No!", .no), c("nope", .no), c("illa", .no), c("illai", .no), c("இல்லை", .no), c("இல்ல", .no),
     c("வேண்டாம்", .no), c("venda", .no), c("vendam", .no), c("vendaam", .no), c("no no", .no), c("நோ", .no), c("cancel", .no),
     n("no problem open it later"), n("no", final: false), n("illa da adhu illa"),
+    // remember
+    c("Remember that.", .remember), c("remember this", .remember), c("please remember this task", .remember), c("Remember how you did that!", .remember),
+    c("forget that", .forget), n("remember that", final: false),
+    n("remember that I have a meeting"), n("remember"), n("remember the milk"), n("forget that I said it"), n("forget it"), n("don't remember that"),
     // undo
     c("undo", .undo), c("undo pannu", .undo), c("அன்டூ", .undo), c("அன்டூ பண்ணு", .undo), c("undo that", .undo),
 

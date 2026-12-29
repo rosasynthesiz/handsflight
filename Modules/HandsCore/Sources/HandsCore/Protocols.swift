@@ -160,8 +160,10 @@ public struct BrainRequest: @unchecked Sendable {
     public var history: [Turn]
     public var frame: ScreenFrame?
     public var map: ScreenMap?
-    public init(goal: String, history: [Turn] = [], frame: ScreenFrame? = nil, map: ScreenMap? = nil) {
-        self.goal = goal; self.history = history; self.frame = frame; self.map = map
+    /// False while nobody knows yet whether the words were for us. Then this one picture is all that may be seen.
+    public var isCertain: Bool
+    public init(goal: String, history: [Turn] = [], frame: ScreenFrame? = nil, map: ScreenMap? = nil, isCertain: Bool = true) {
+        self.goal = goal; self.history = history; self.frame = frame; self.map = map; self.isCertain = isCertain
     }
 }
 
@@ -205,10 +207,19 @@ public protocol Brain: AnyObject, Sendable {
     func meant(_ words: String, after: String) async throws -> Bool
     /// Opens the connection early so the first real request is quick.
     func warm() async
+    /// A request is on its way that will need the brain. Nothing of it may be sent yet.
+    func prepare()
+    /// No step is under way any more: the work is done, waits or was stopped. A brain that watches the screen looks away.
+    func rest()
+    /// The session is over.
+    func close()
 }
 
 public extension Brain {
     func meant(_ words: String, after: String) async throws -> Bool { true }
+    func prepare() {}
+    func rest() {}
+    func close() {}
 }
 
 // MARK: reflex (no model)
@@ -217,6 +228,8 @@ public enum ControlWord: String, Equatable, Sendable {
     case stop, pause, resume, yes, no, undo
     /// Stop listening.
     case sleep
+    /// "Remember that" and "forget that", about the task that has just ended.
+    case remember, forget
 }
 
 /// What words said while a question is open mean for it.
@@ -302,7 +315,7 @@ public extension Reflex {
     func address(_ text: String) -> Address { .request }
     func isForComputer(_ text: String, isFinal: Bool) -> Bool { false }
     func answer(_ text: String, to question: String) -> Answer {
-        switch match(text, isFinal: true, map: nil) { case .control(.yes): .yes; case .control: .no; default: .other }
+        switch match(text, isFinal: true, map: nil) { case .control(.yes): .yes; case .control(.remember), .control(.forget): .other; case .control: .no; default: .other }
     }
     func phrase(for question: String) -> String { "yes" }
     func apps(in text: String) -> [String] { [] }

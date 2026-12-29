@@ -78,6 +78,7 @@ namespace HandsFlight
                 SetupModel.Page.Privacy => Privacy(),
                 SetupModel.Page.Notice => Notice(),
                 SetupModel.Page.Shortcuts => Shortcuts(),
+                SetupModel.Page.Jobs => Jobs(),
                 _ => Current(),
             };
             DrawFooter();
@@ -129,7 +130,9 @@ namespace HandsFlight
             }
             if (model.Aside != SetupModel.Page.None)
             {
-                var done = p.Main("Done", () => model.Aside = model.Aside == SetupModel.Page.Notice ? SetupModel.Page.Privacy : SetupModel.Page.None);
+                if (model.Aside == SetupModel.Page.Jobs && model.Jobs is { Count: > 1 } jobs)
+                    Put(left, p.Quiet(model.AsksToForgetAll ? $"Yes, remove all {jobs.Count}" : "Remove all", model.ForgetAllJobs));
+                var done = p.Main("Done", model.CloseAside);
                 done.IsDefault = true;
                 Put(right, done);
                 return;
@@ -559,14 +562,16 @@ namespace HandsFlight
                         break;
                 }
             }
-            var height = 150.0;
+            var live = (cloud || model.CanContinue) && (model.LiveModels.Count > 0 || b.LiveModel != "");
+            // With the row for watching live, the list gives up room and the rows come closer.
+            var height = live ? 115.0 : 150.0;
             if (searches)
             {
                 var search = p.Field("Search models", model.Search, t => { model.Search = t; Tabs(); Fill(); }, "Search");
                 Tabs();
                 var head = Parts.Fill(search, cloud ? tabs : null);
                 head.Margin = new Thickness(20, 0, 20, 0);
-                head.Height = 45;
+                head.Height = live ? 40 : 45;
                 rows.Add(head);
                 rows.Add(p.Rule());
             }
@@ -574,7 +579,7 @@ namespace HandsFlight
             {
                 var words = Parts.Stack(0, p.Text("Only services that keep nothing", TextSize.Body), p.Small("What you send is not stored there. Free models usually need this off."));
                 var toggle = p.Switch(words, "Only services that keep nothing", b.PrivateOnly, model.SetPrivateOnly);
-                toggle.Margin = new Thickness(20, 8, 20, 8);
+                toggle.Margin = new Thickness(20, live ? 4 : 8, 20, live ? 4 : 8);
                 list.Height = searches ? height : height + 46;
                 rows.Add(list);
                 rows.Add(p.Rule());
@@ -583,12 +588,17 @@ namespace HandsFlight
             else
             {
                 var downloads = !cloud && model.List == ModelList.Ready && (model.CanDownload && (model.Fetching || !model.CanContinue) || model.Fetched);
-                list.Height = downloads ? 112 : searches ? 208 : 240;
+                list.Height = downloads ? 112 : (searches ? 208 : 240) - (live ? 52 : 0);
                 rows.Add(list);
+            }
+            if (live)
+            {
+                rows.Add(p.Rule());
+                rows.Add(LiveRow());
             }
             Fill();
             UIElement? below = null, extra = null;
-            if (cloud) below = p.Small(model.Chosen);
+            if (cloud) below = p.Small(model.LiveWords ?? model.Chosen);
             else if (model.List == ModelList.Ready)
             {
                 if (!model.CanContinue) below = p.Small(b.IsPassedOn ? $"\u201C{b.Model}\u201D runs on somebody else\u2019s computer. Choose another one here." : "Choose a model from the list, or get this one.");
@@ -599,13 +609,56 @@ namespace HandsFlight
             {
                 var test = p.Quiet("Test", model.Try, true);
                 test.IsEnabled = model.Trial != Trial.Running;
-                var said = model.Trial switch { Trial.Running => "Asking one small question.", Trial.Works => "It answers. You can go on.", Trial.Failed => model.TrialError, _ => cloud ? model.Chosen : "Press Test to see if it answers." };
+                var said = model.Trial switch { Trial.Running => "Asking one small question.", Trial.Works => "It answers. You can go on.", Trial.Failed => model.TrialError, _ => cloud || model.LiveWords != null ? model.LiveWords ?? model.Chosen : "Press Test to see if it answers." };
                 var line = p.Small(said);
                 line.VerticalAlignment = VerticalAlignment.Center;
                 // One line in place of the note: the page has no room for two.
                 below = Parts.Fill(line, test);
             }
-            return Titled("Which model?", Which(), p.Card(Parts.Stack(0, rows.ToArray())), below, extra);
+            var all = Titled("Which model?", Which(), p.Card(Parts.Stack(0, rows.ToArray())), below, extra);
+            // The words under the card take two lines then, and they must not be cut off.
+            if (live)
+            {
+                ((FrameworkElement)((Panel)all).Children[1]).Margin = new Thickness(0, 16, 0, 0);
+                if (below is FrameworkElement note) note.Margin = new Thickness(0, 10, 0, 0);
+            }
+            return all;
+        }
+
+        /// The switch for a model that watches the screen, and which one.
+        UIElement LiveRow()
+        {
+            const string title = "Watch the screen live", what = "It also sees what happens between two steps.";
+            var chosen = model.Brain.LiveModel;
+            var offered = model.LiveModels;
+            Button? which = null;
+            if (chosen != "" && (offered.Count > 1 || chosen != LiveModel.Same))
+            {
+                // Before the list is there, only the name that was saved is known.
+                var shown = offered.FirstOrDefault(m => m.Id == chosen)?.Name ?? (chosen == LiveModel.Same ? "Same model" : chosen);
+                which = p.Quiet(shown, () =>
+                {
+                    var menu = new ContextMenu { PlacementTarget = which };
+                    foreach (var m in model.LiveModels)
+                    {
+                        var id = m.Id;
+                        var item = new System.Windows.Controls.MenuItem { Header = m.Name, IsChecked = id == chosen };
+                        item.Click += (_, _) => model.WatchWith(id);
+                        menu.Items.Add(item);
+                    }
+                    menu.IsOpen = true;
+                }, underlined: true, name: "Live model");
+                AutomationProperties.SetHelpText(which, shown);
+                var text = (TextBlock)which.Content;
+                text.TextWrapping = TextWrapping.NoWrap;
+                text.TextTrimming = TextTrimming.CharacterEllipsis;
+                which.MaxWidth = 170;
+            }
+            var toggle = p.Switch(null, title, chosen != "", on => model.WatchWith(on ? model.LiveModels.FirstOrDefault()?.Id : null));
+            AutomationProperties.SetHelpText(toggle, what);
+            var row = Parts.Fill(Parts.Stack(0, p.Text(title, TextSize.Body), p.Small(what)), which, toggle);
+            row.Margin = new Thickness(20, 4, 20, 4);
+            return row;
         }
 
         /// One stop for Tab; the arrows move in it.
@@ -830,6 +883,73 @@ namespace HandsFlight
             AutomationProperties.SetName(scroll, "Privacy");
             scroll.OpacityMask = new LinearGradientBrush(new GradientStopCollection { new(Colors.Black, 0), new(Colors.Black, 0.93), new(Colors.Transparent, 1) }, 90);
             return scroll;
+        }
+
+        /// The tasks that run again without a model.
+        FrameworkElement Jobs()
+        {
+            var jobs = model.Jobs;
+            var all = new DockPanel();
+            var head = Titled("Tasks it knows by heart.", jobs is { Count: 0 }
+                ? "When a task has worked, click the bookmark beside it, or say \u201Cremember that\u201D."
+                : "Say or type one of these again, and it runs at once, without a model.");
+            DockPanel.SetDock(head, Dock.Top);
+            all.Children.Add(head);
+            if (model.JobNote != "")
+            {
+                var note = p.Small(model.JobNote);
+                note.Margin = new Thickness(0, 10, 0, 0);
+                DockPanel.SetDock(note, Dock.Bottom);
+                all.Children.Add(note);
+            }
+            if (jobs is not { Count: > 0 })
+            {
+                FrameworkElement empty;
+                if (jobs == null) empty = p.Small(model.JobNote == "" ? "Getting the list" : "");
+                else
+                {
+                    var words = p.Text("The next time you ask for the same, it runs at once, without a model.", TextSize.Body, p.Paper.Quiet);
+                    words.Margin = new Thickness(20);
+                    empty = p.Card(words);
+                }
+                empty.Margin = new Thickness(0, 28, 0, 0);
+                empty.VerticalAlignment = VerticalAlignment.Top;
+                all.Children.Add(empty);
+                return all;
+            }
+            var rows = new List<UIElement>();
+            foreach (var job in jobs)
+            {
+                if (rows.Count > 0) rows.Add(p.Rule(20));
+                rows.Add(JobRow(job));
+            }
+            var card = p.Card(Parts.Stack(0, rows.ToArray()));
+            // Room inside the scrolled part for the card's shadow.
+            card.Margin = new Thickness(24, 8, 24, 24);
+            card.VerticalAlignment = VerticalAlignment.Top;
+            var scroll = p.Scroll(card);
+            scroll.Margin = new Thickness(-24, 20, -24, 0);
+            scroll.OpacityMask = new LinearGradientBrush(new GradientStopCollection { new(Colors.Black, 0), new(Colors.Black, 0.93), new(Colors.Transparent, 1) }, 90);
+            all.Children.Add(scroll);
+            return all;
+        }
+
+        UIElement JobRow(Job job)
+        {
+            var words = p.Text(job.Words, TextSize.Body);
+            words.MaxHeight = TextSize.Body.Line * 2;
+            words.TextTrimming = TextTrimming.CharacterEllipsis;
+            var text = Parts.Stack(0, words, p.Small(job.About));
+            text.VerticalAlignment = VerticalAlignment.Center;
+            var mark = new TextBlock { Text = "\uE8BB", FontFamily = Letters.Icons, FontSize = 11, Foreground = Ink.Paint(p.Paper.Quiet), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var box = new Grid { Width = 32, Height = 32 };
+            box.Children.Add(mark);
+            var remove = p.Press(box, $"Remove \u201C{job.Words}\u201D", () => model.Forget(job));
+            remove.ToolTip = "Remove";
+            remove.VerticalAlignment = VerticalAlignment.Center;
+            var row = Parts.Fill(text, remove);
+            row.Margin = new Thickness(20, 10, 10, 10);
+            return row;
         }
 
         FrameworkElement Notice()

@@ -22,6 +22,9 @@ public struct PrivacyFacts: Equatable, Sendable {
             brain.isPassedOn ? "The model “\(brain.model)” does not run on this Mac. It runs on somebody else’s computer." : nil,
             "To think, \(brain.isPassedOn ? thinker : "\(brain.name) (\(host))") gets what you said or typed\(sees ? ", a picture of the screen in front of you" : ""), the title of the window, and the names of its buttons and fields with up to 80 letters of what is in them. It also gets what was done so far in the same task.",
             brain.isOpenRouter ? (brain.privateOnly ? "OpenRouter passes this on only to services that keep nothing." : "OpenRouter passes this on to services that may keep it. You can change that on the page “Which model?”.") : nil,
+            brain.liveModel == LiveModel.same.id ? "You turned on watching live: with each step of a task, \(thinker) also gets up to three small pictures of what changed on the screen since the step before. It stops when the task ends, pauses or asks you something."
+                : brain.liveModel != nil ? "You turned on watching live: while a task runs, \(brain.name) also gets a picture whenever the screen changes, up to one a second. It stops when the task ends, pauses or asks you something."
+                + (brain.isOpenRouter && brain.privateOnly ? " “Only services that keep nothing” does not cover live models." : "") : nil,
             simple + (ears.kind == .off ? "" : " Talk that might be a request goes to \(thinker) as text, to find out if it was meant for HandsFlight.\(sees ? " A picture goes with it only right after you turned the listening on or after a task. A sentence that sounds like a command for a computer, such as “check the mail”, counts as a request, whoever says it." : "") Turn the listening off when you do not want that."),
         ].compactMap { $0 }
         let hearing: [String] = switch ears.kind {

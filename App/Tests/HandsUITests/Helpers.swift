@@ -68,8 +68,8 @@ final class FakeEars: EarsHelper, @unchecked Sendable {
 }
 
 @MainActor func setupModel(_ store: SettingsStore? = nil, probe: FakeProbe = FakeProbe(), lister: FakeLister = FakeLister(), keys: FakeKeys = FakeKeys(),
-                           ears: FakeEars = FakeEars(), fetcher: FakeFetcher = FakeFetcher(), programs: FakePrograms = FakePrograms(), mine: [String] = ["en-IN"], notice: String? = nil, taken: @escaping (HotKey) -> Bool = { _ in false }) -> SetupModel {
-    SetupModel(store: store ?? scratchStore(), probe: probe, lister: lister, keys: keys, ears: ears, fetcher: fetcher, programs: programs, notice: notice, mine: mine, taken: taken)
+                           ears: FakeEars = FakeEars(), fetcher: FakeFetcher = FakeFetcher(), programs: FakePrograms = FakePrograms(), jobs: FakeJobs? = nil, mine: [String] = ["en-IN"], notice: String? = nil, taken: @escaping (HotKey) -> Bool = { _ in false }) -> SetupModel {
+    SetupModel(store: store ?? scratchStore(), probe: probe, lister: lister, keys: keys, ears: ears, fetcher: fetcher, programs: programs, jobs: jobs, notice: notice, mine: mine, taken: taken)
 }
 
 final class FakePrograms: ProgramKeeper, @unchecked Sendable {

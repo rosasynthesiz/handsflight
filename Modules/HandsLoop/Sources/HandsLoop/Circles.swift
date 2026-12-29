@@ -6,8 +6,7 @@ import HandsCore
 
 /// How the screen looked, in short. Enough to see that a task is back where it was before.
 struct Look {
-    private let app: String, controls: Int?, picture: [UInt8]?
-    private static let wide = 96, high = 60
+    private let app: String, controls: Int?, picture: Thumbnail?
 
     init(_ frame: ScreenFrame?, _ map: ScreenMap?) {
         app = map.map { $0.bundleID + "\u{0}" + $0.windowTitle } ?? ""
@@ -18,7 +17,7 @@ struct Look {
             for e in m.elements { h.combine(e.role); h.combine(Self.noClock(e.label)); h.combine(Self.noClock(e.value ?? "")); h.combine(e.enabled); h.combine(e.focused) }
             return h.finalize()
         }
-        picture = frame.flatMap { Self.small($0.image) }
+        picture = frame.flatMap { Thumbnail($0.image) }
     }
 
     func same(_ o: Look) -> Bool {
@@ -28,28 +27,11 @@ struct Look {
 
     func samePicture(_ o: Look) -> Bool {
         guard let a = picture, let b = o.picture else { return true }
-        // A clock and a blinking text cursor change a spot or two.
-        return zip(a, b).lazy.filter { abs(Int($0) - Int($1)) > 12 }.prefix(4).count < 4
+        return a.same(b)
     }
 
     /// "12:45:03" and "1:07" in a player change by themselves.
     private static func noClock(_ s: String) -> String { s.contains(":") && s.allSatisfy { $0.isNumber || ":-−. ".contains($0) } ? ":" : s }
-
-    private static func small(_ image: Picture) -> [UInt8]? {
-        #if canImport(CoreGraphics)
-        var out = [UInt8](repeating: 0, count: wide * high)
-        let ok = out.withUnsafeMutableBytes { p -> Bool in
-            guard let c = CGContext(data: p.baseAddress, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide,
-                                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
-            c.interpolationQuality = .medium
-            c.draw(image, in: CGRect(x: 0, y: 0, width: wide, height: high)); return true
-        }
-        return ok ? out : nil
-        #else
-        let p = image.resized(width: wide, height: high).pixels
-        return stride(from: 0, to: p.count, by: 4).map { UInt8((Int(p[$0]) * 54 + Int(p[$0 + 1]) * 183 + Int(p[$0 + 2]) * 19) >> 8) }
-        #endif
-    }
 }
 
 /// What a task has done so far, and from which screen. The same thing from the same screen again and again leads nowhere,

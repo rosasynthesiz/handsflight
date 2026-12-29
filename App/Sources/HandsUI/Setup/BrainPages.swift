@@ -160,10 +160,12 @@ struct ModelPage: View {
                         .toggleStyle(.switch).controlSize(.small).tint(paper.accent)
                         .padding(.horizontal, 20).padding(.vertical, 8)
                     }
+                    if !model.liveModels.isEmpty, cloud || model.canContinue { LiveRow(model: model) }
                 }
             }
-            if cloud { Note(text: ModelWords.chosen(model.brain)) }
+            if cloud { Note(text: ModelWords.live(model.brain, model.live) ?? ModelWords.chosen(model.brain)) }
             else if case .ready = model.list {
+                if model.canContinue, let live = ModelWords.live(model.brain, model.live) { Note(text: live) }
                 if !model.canContinue { Note(text: model.brain.isPassedOn ? "“\(model.brain.model)” runs on somebody else’s computer. Choose another one here." : "Choose a model from the list, or get this one.") }
                 if model.download != nil, model.isComing || !model.canContinue { FirstModel(model: model, hasButton: true) }
                 else if model.fetch.state == .done { FirstModel(model: model) }
@@ -209,8 +211,54 @@ struct ModelPage: View {
     }
 }
 
+/// The switch for a model that watches the screen, and which one.
+struct LiveRow: View {
+    var model: SetupModel
+    private static let says = "It also sees what happens between two steps."
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.comfort) private var comfort
+
+    var body: some View {
+        let paper = Paper(scheme, contrast: comfort.moreContrast), chosen = model.brain.liveModel
+        Rectangle().fill(paper.line).frame(height: 1)
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Watch the screen live").type(.body)
+                Text(Self.says).type(.small).foregroundStyle(paper.quiet)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityHidden(true)
+            if let chosen, model.liveModels.count > 1 || chosen != LiveModel.same.id {
+                WordMenu(says: model.liveModels.first { $0.id == chosen }?.name ?? chosen, about: "Live model") {
+                    ForEach(model.liveModels) { m in Button(m.name) { Task { await model.watch(with: m.id) } } }
+                }
+            }
+            Toggle("Watch the screen live", isOn: Binding { chosen != nil } set: { on in Task { await model.watch(with: on ? model.liveModels.first?.id : nil) } })
+                .labelsHidden().toggleStyle(.switch).controlSize(.small).tint(paper.accent)
+                .accessibilityHint(Self.says)
+        }
+        .padding(.horizontal, 20).padding(.vertical, 8)
+    }
+}
+
 /// How a model is put into words.
 enum ModelWords {
+    /// What the live model means for the person, or why it does not work. Nil while it is off.
+    static func live(_ b: BrainChoice, _ state: SetupModel.Live) -> String? {
+        guard let id = b.liveModel else { return nil }
+        if id == LiveModel.same.id {
+            return "With each step it also gets up to three small pictures of what changed. " + (b.isLocal && !b.isPassedOn ? "A step may take a little longer." : "Each one counts toward your limits.")
+        }
+        return switch state {
+        case .checking: "Trying the live model."
+        case .trouble(let why): why
+        case .ready, .unknown:
+            (state == .ready ? "The live model is ready. " : "") + "It gets up to one picture a second, and each one counts toward your limits."
+                + (b.isOpenRouter && b.privateOnly ? " “Only services that keep nothing” does not cover live models." : "")
+                + (LiveModel.chosen(id, at: b.address)?.dialect == .google ? " With a free key, Google may use what it gets to improve its products." : "")
+        }
+    }
+
     /// "Google: Gemma 4 31B" is shown without the maker.
     static func name(_ m: ModelInfo) -> String {
         guard let r = m.name.range(of: ": "), !m.name[r.upperBound...].isEmpty else { return m.name }

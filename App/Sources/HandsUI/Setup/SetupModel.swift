@@ -28,6 +28,11 @@ public protocol PermissionProbe: Sendable {
 /// Asks the chosen brain which models it has.
 public protocol ModelLister: Sendable {
     func models(for brain: BrainChoice) async throws -> [ModelInfo]
+    /// Opens a line to the chosen live model and closes it again. Free: nothing is asked and nothing is shown.
+    func tryLive(_ brain: BrainChoice) async throws
+}
+public extension ModelLister {
+    func tryLive(_ brain: BrainChoice) async throws {}
 }
 
 public enum SetupStep: String, Codable, CaseIterable, Sendable {
@@ -77,7 +82,7 @@ public enum SetupStep: String, Codable, CaseIterable, Sendable {
 
 @MainActor @Observable public final class SetupModel {
     /// Plain pages beside the steps.
-    public enum Aside: Sendable { case privacy, shortcuts, notice }
+    public enum Aside: Sendable { case privacy, shortcuts, notice, jobs }
     /// `closed`: the program on this Mac is not running, or not there at all.
     public enum List: Equatable, Sendable { case loading, ready([ModelInfo]), empty, closed, failed(String) }
     /// What must be done before there is a model to choose.
@@ -104,6 +109,9 @@ public enum SetupStep: String, Codable, CaseIterable, Sendable {
     public private(set) var hasWorked = false
     /// The person wants to type an address of their own.
     private var typesAddress = false
+    public enum Live: Equatable, Sendable { case unknown, checking, ready, trouble(String) }
+    /// Whether the chosen live model answers.
+    public private(set) var live = Live.unknown
     public private(set) var shortcuts: [Slot: HotKey]
     public private(set) var allowed: Set<Permission> = []
     /// False until macOS was asked for the first time.
@@ -120,6 +128,14 @@ public enum SetupStep: String, Codable, CaseIterable, Sendable {
     public let notice: String?
     /// Nil hides the line that leads there.
     var showNotice: (() -> Void)? { notice?.isEmpty == false ? { self.aside = .notice } : nil }
+    /// The tasks that run without a model, the newest first.
+    public private(set) var jobs: [Job] = []
+    /// "Remove all" was clicked once. The second click does it.
+    private(set) var asksToForgetAll = false
+    /// Why one of them could not be removed.
+    public private(set) var jobNote: String?
+    /// The window was opened for a side page alone, and closes with it.
+    private var isAsideOnly = false
     public private(set) var recording: Slot?
     public private(set) var keyNote: String?
 
@@ -128,6 +144,7 @@ public enum SetupStep: String, Codable, CaseIterable, Sendable {
     @ObservationIgnored private let programs: ProgramKeeper
     @ObservationIgnored private let keys: KeyKeeper
     @ObservationIgnored private let store: SettingsStore
+    @ObservationIgnored private let jobStore: (any JobStore)?
     /// The working choices when the window opened. Nil during the first Setup.
     @ObservationIgnored private var before: (brain: BrainChoice, ears: EarsChoice)?
     @ObservationIgnored private var isOpen = false
@@ -144,9 +161,9 @@ public enum SetupStep: String, Codable, CaseIterable, Sendable {
         "A good first model. The download is \(BrainChoice.download.size)." + (memory < 16 ? " This Mac has \(memory) GB of memory, and 16 GB is better for it. A model in the cloud needs none." : "")
     }
 
-    public init(store: SettingsStore, probe: PermissionProbe, lister: ModelLister, keys: KeyKeeper, ears: EarsHelper, fetcher: ModelFetcher, programs: ProgramKeeper, notice: String? = nil,
+    public init(store: SettingsStore, probe: PermissionProbe, lister: ModelLister, keys: KeyKeeper, ears: EarsHelper, fetcher: ModelFetcher, programs: ProgramKeeper, jobs: (any JobStore)? = nil, notice: String? = nil,
                 mine: [String] = Locale.preferredLanguages, taken: @escaping (HotKey) -> Bool = { _ in false }) {
-        self.store = store; self.probe = probe; self.lister = lister; self.programs = programs; self.keys = keys; self.notice = notice; self.taken = taken
+        self.store = store; self.probe = probe; self.lister = lister; self.programs = programs; self.keys = keys; jobStore = jobs; self.notice = notice; self.taken = taken
         let s = store.value
         step = s.setupDone ? .welcome : s.setupStep
         brain = s.brain; shortcuts = [.listen: s.listenKey, .type: s.typeKey, .stop: s.stopKey]
@@ -164,7 +181,7 @@ public enum SetupStep: String, Codable, CaseIterable, Sendable {
         if wanted { local = brain; brain = keys.placed(cloud) } else { cloud = brain; brain = local }
         usesCloud = wanted
         typesAddress = false
-        list = .loading
+        list = .loading; live = .unknown
         key.forget()
     }
 
@@ -193,8 +210,8 @@ public enum SetupStep: String, Codable, CaseIterable, Sendable {
     /// A key belongs to one service, so another address must not get it.
     public func addressChanged() {
         brain.named()
-        brain.keyFile = ""; brain.info = nil
-        list = .loading
+        brain.keyFile = ""; brain.info = nil; brain.liveModel = nil
+        list = .loading; live = .unknown
         brain = keys.placed(brain)
         key.forget()
     }
@@ -207,11 +224,55 @@ public enum SetupStep: String, Codable, CaseIterable, Sendable {
 
     public func checkKey() async { await key.check(brain) }
 
+    // MARK: watching live
+
+    /// The model that does the steps, when it sees pictures, and the live ones that some services have.
+    public var liveModels: [LiveModel] { LiveModel.offered(at: brain.address, seesPictures: brain.info?.seesPictures != false) }
+
+    /// Nil turns it off.
+    public func watch(with id: String?) async {
+        brain.liveModel = id
+        guard id != nil else { live = .unknown; return }
+        live = .checking
+        let asked = brain, result: Live
+        do { try await lister.tryLive(asked); result = .ready } catch {
+            result = .trouble((error as? LocalizedError)?.errorDescription ?? "It could not be tried right now.")
+        }
+        // Another choice came in between.
+        if !Task.isCancelled, brain.liveModel == id, brain.address == asked.address { live = result }
+    }
+
     // MARK: opening and closing
+
+    /// Call before the window is shown: only the list of remembered tasks.
+    public func openJobs() {
+        // Somebody in the middle of Setup goes on there afterwards.
+        let alone = !isOpen || isAsideOnly
+        if !isOpen { open() }
+        isAsideOnly = alone
+        jobNote = nil; asksToForgetAll = false; jobs = jobStore?.all() ?? []
+        aside = .jobs
+    }
+
+    func forget(_ job: Job) { change { try $0.remove(job.id) } }
+    func forgetAllJobs() {
+        guard asksToForgetAll else { return asksToForgetAll = true }
+        change { try $0.removeAll() }
+    }
+    private func change(_ f: (any JobStore) throws -> Void) {
+        guard let jobStore else { return }
+        do { try f(jobStore); jobNote = nil } catch { jobNote = (error as? LocalizedError)?.errorDescription ?? "It could not be removed." }
+        jobs = jobStore.all(); asksToForgetAll = false
+    }
+
+    func closeAside() {
+        if aside == .notice { return aside = .privacy }
+        if isAsideOnly { finished() } else { aside = nil }
+    }
 
     /// Call before the window is shown: with a page to go straight to, or with none for the whole Setup.
     public func open(_ page: SetupStep? = nil, why: String? = nil) {
-        aside = nil
+        aside = nil; isAsideOnly = false
         self.why = why
         let done = store.value.setupDone
         if !isOpen {
@@ -475,6 +536,7 @@ public enum SetupStep: String, Codable, CaseIterable, Sendable {
     public func choose(_ m: ModelInfo) {
         var b = brain
         b.model = m.id; b.info = b.isLocal ? nil : m
+        if !m.seesPictures, b.liveModel == LiveModel.same.id { b.liveModel = nil }
         brain = b
     }
 

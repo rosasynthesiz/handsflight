@@ -124,7 +124,7 @@ private let whisper = SpeechModelInfo(id: "openai/whisper", name: "OpenAI: Whisp
     m.ears.pick(.off)
     #expect(!m.steps.contains(.microphone))
     #expect(PillState(.init(), ready: true, typesOnly: true).controls == [.grip, .type])
-    #expect(MenuState(.init(), typesOnly: true).items == [.type, .ears, .model, .setup, .quit])
+    #expect(MenuState(.init(), typesOnly: true).items == [.type, .jobs, .ears, .model, .setup, .quit])
 }
 
 // MARK: the language of a server or a service

@@ -208,6 +208,18 @@ public struct LineParser {
         }
     }
 
+    /// What was wrong with a place outside of the picture, in words for the model. Without them it writes the same one again.
+    func explained(_ e: BrainEvent) -> BrainEvent {
+        if case .unreadable(let line) = e, let why = mistake(in: line) { .unreadable("\(line) (\(why))") } else { e }
+    }
+    private func mistake(in line: String) -> String? {
+        guard let frame, coordinates != .controlsOnly, let m = line.wholeMatch(of: #/(?:[rd]?click|hover)\s+(\d{1,5})[\s,]+(\d{1,5})/#),
+              let x = Int(m.1), let y = Int(m.2), point(x, y) == nil else { return nil }
+        let end = coordinates == .norm1000 ? "1000 1000" : "\(frame.image.width - 1) \(frame.image.height - 1)"
+        return "outside of the picture: X Y goes from 0 0 at the top left to \(end) at the bottom right"
+            + (coordinates == .norm1000 ? ", whatever its size in pixels" : "")
+    }
+
     private func rect(_ words: [String]) -> CGRect? {
         let n = words.compactMap(number)
         guard let frame, coordinates != .controlsOnly, n.count == 4, words.count == 4, n[2] > 0, n[3] > 0,

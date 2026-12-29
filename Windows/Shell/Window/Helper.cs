@@ -24,11 +24,15 @@ namespace HandsFlight
 
         public SetupHelper(Action<string, Obj, Action<Obj?>> ask, Action<Action> back) { this.ask = ask; this.back = back; }
 
-        public void Models(Obj provider, Action<List<ModelInfo>?, string?> answer) => ask("models", new Obj { ["provider"] = provider }, a => back(() =>
+        public void Models(Obj provider, Action<List<ModelInfo>?, List<LiveModel>, string?> answer) => ask("models", new Obj { ["provider"] = provider }, a => back(() =>
         {
-            if (a == null || a.ContainsKey("error")) answer(null, a?.Text("error"));
-            else answer(a.List("models").OfType<Obj>().Select(o => new ModelInfo(o)).Where(m => m.Id != "").ToList(), null);
+            if (a == null || a.ContainsKey("error")) answer(null, new(), a?.Text("error"));
+            else answer(a.List("models").OfType<Obj>().Select(o => new ModelInfo(o)).Where(m => m.Id != "").ToList(),
+                a.List("live").OfType<Obj>().Select(o => new LiveModel { Id = o.Text("id"), Name = o.Text("name") }).Where(m => m.Id != "").ToList(), null);
         }));
+
+        public void CheckLive(Obj provider, Action<string?> answer) => ask("checkLive", new Obj { ["provider"] = provider }, a => back(() =>
+            answer(a != null && a.Flag("ok") ? null : a?.Text("error") is { Length: > 0 } why ? why : "It could not be tried right now.")));
 
         public void Check(Obj provider, Action<string?> answer) => ask("check", new Obj { ["provider"] = provider }, a => back(() =>
             answer(a != null && a.Flag("ok") ? null : a?.Text("error") is { Length: > 0 } why ? why : "It did not answer. Try again.")));
@@ -39,6 +43,10 @@ namespace HandsFlight
 
         public void CheckEars(Obj ears, Action<string?> answer) => ask("checkEars", new Obj { ["ears"] = ears }, a => back(() =>
             answer(a != null && a.Flag("ok") ? null : a?.Text("error") is { Length: > 0 } why ? why : "It did not answer. Check the address and try again.")));
+
+        public void Jobs(Action<List<Job>?, string?> answer) => JobWire.List(ask, (jobs, error) => back(() => answer(jobs, error)));
+        public void RemoveJob(string id, Action<string?> answer) => JobWire.Remove(ask, id, error => back(() => answer(error)));
+        public void RemoveJobs(Action<string?> answer) => JobWire.RemoveAll(ask, error => back(() => answer(error)));
 
         /// Installed for this person, as both do by themselves, or for everybody on this computer.
         static string Exe(LocalProgram p)

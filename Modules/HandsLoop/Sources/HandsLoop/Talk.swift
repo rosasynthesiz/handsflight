@@ -39,6 +39,7 @@ extension HandsLoop {
         if r == .none, !isFaint, Words.goesOn(with: clean), paused || (live && !isHeadStart) || u == nil { r = .control(.resume) }
         // Softly it may be a television that ends a pause or answers a question. That is judged like other talk.
         var isDoubted = isFaint && ((r == .control(.resume) && (paused || waiting)) || (r == .control(.yes) && waiting))
+        if case .control(let c) = r, [.remember, .forget].contains(c) { if !isAboutTheLast(c) { r = .none } else if isFaint { isDoubted = true } }
         if let left, u != nil, !paused, !live || isHeadStart {
             // After a stop "go ahead" may be for somebody else in the room. Only words that can mean nothing but the work count at
             // once. The others, and what is faint or comes late, are judged like other talk.
@@ -108,6 +109,8 @@ extension HandsLoop {
         var address = isDoubted ? .unsure : u == nil || !isBegun ? .request : address(clean, at: at, isFinal: true, isFaint: isFaint)
         // A television says "no, …" too, and in a pause the person may be on the phone.
         if address != .request, !isDoubted, !isFaint, !isAway(at), Words.corrects(clean), isNearTask(at) { address = .request }
+        // The person has had these very words remembered. Then nobody has to be asked, and it works without the internet too.
+        if address != .request, !isDoubted, !isFaint, !isAway(at), parts.jobs?.job(for: clean) != nil { address = .request }
         // Too short for a word, unless it is one we know. "Two" can be the answer to our question.
         if address == .unsure, u != nil, (0..<cfg.noiseSeconds).contains(to - from), !waiting { Trace.shared.mark("noise"); address = .noise }
         if address == .noise {
@@ -134,6 +137,9 @@ extension HandsLoop {
                 else { release() }
                 if c == .resume, !live, !isFaint { return takeUp(epoch, "word") }
                 return quiet()
+            case .remember, .forget:
+                dropGuess(); quiet()
+                return c == .remember ? keepLast() : forgetLast()
             }
         }
         // The head start guessed right: let everything through.
@@ -159,6 +165,8 @@ extension HandsLoop {
         said.forEach { $0.isGiven = true }
         roomSince = Mono.now
         if isUnderWay, Words.takesBack(text) || (parts.reflex.urgentStop(text, isFinal: true) && parts.reflex.wish(behindStop: text) == nil) { gateSwitch.cut(); return cut(.voice) }
+        // Said softly, and it was for us.
+        if case .control(let c) = parts.reflex.match(text, isFinal: true, map: nil), isAboutTheLast(c) { return c == .remember ? keepLast() : forgetLast() }
         if goesOn(text) {
             if paused { return new.end < pausedAt ? showPause() : carryOn(epoch, "word") }
             if left != nil, work == nil || isHeadStart { return takeUp(epoch, "word", heard: new.heard) }
@@ -183,7 +191,7 @@ extension HandsLoop {
             return reopen(old, said, epoch)
         } else if let acts, !acts.isEmpty, acts.allSatisfy(prepared.contains), early == nil {
             forgetDoubts(before: new.heard, isWish: true)
-            if live { letThrough(acts) } else { if !(work?.isSmall ?? false) { left = nil }; rest("") }
+            if live { letThrough(acts) } else { if !(work?.isSmall ?? false) { left = nil }; if let work { learn(work) }; board.update { $0.fromMemory = false }; rest("") }
             return
         }
         fresh(said, epoch, script: acts, isWish: sense(of: text, acts) == .wish, done: acts == nil && isHeadStart ? doneSoFar : [])
@@ -224,7 +232,7 @@ extension HandsLoop {
         // only taken, so that the request can leave with the yes.
         var guess: (work: Work, run: Int)?
         let talked = overheard.map { Mono.now - $0.at < cfg.halfSentenceSeconds } ?? false
-        if cfg.headStart, !brainDown, !live, !isGuessing, !paused, !waiting {
+        if cfg.headStart, !brainDown, !live, !isGuessing, !paused, !waiting, !runsAlone(new.text) {
             let w: Work
             if let left, goesOn(Words.joined(said)) { w = Work(copyOf: left.work); isTakenUp(w) } else { newTask(); w = Work(said, history: before(), spent: spentBefore) }
             begin(w, epoch, isExpected && !new.isFaint && !more && !talked ? .nothing : .look)
@@ -302,7 +310,7 @@ extension HandsLoop {
             guard let guess, d.epoch == gateSwitch.now else { return obey(d.said, d.epoch, beside: d.task) }
             // Everything it held back may go now.
             forgetDoubts(before: d.said.last!.heard)
-            left = nil; work = guess; d.said.forEach { $0.isGiven = true }
+            left = nil; dropLesson(); work = guess; d.said.forEach { $0.isGiven = true }
             if guess.origin == nil { logRequest(guess, simple: false) } else { Trace.shared.mark("continue", tag: "word after the end") }
             show(guess, full: true)
             permit?.set(isListening || isWaitingForWords ? .safe : .all)
@@ -445,7 +453,8 @@ extension HandsLoop {
     }
     private func letThrough(_ acts: [Action]? = nil) {
         if work?.isSmall != true { left = nil }
-        board.update { $0.phase = .thinking; $0.note = nil }
+        dropLesson()
+        board.update { $0.phase = .thinking; $0.note = nil; $0.fromMemory = false }
         permit?.set(acts == nil && isWaitingForWords ? .safe : .all)
     }
     func rest(_ caption: String) {
@@ -461,6 +470,8 @@ extension HandsLoop {
         guard run == runID, board.activeRun == run, question == nil else { reply.resume(returning: false); return }
         let now = Mono.now, say = parts.reflex.phrase(for: text), ends = now + cfg.confirmSeconds
         question = (id, text, now, ends, 0, run, reply)
+        // Nobody works while it waits, and the person may look something up.
+        parts.brain.rest()
         board.uncover()
         board.update { $0.phase = .confirming; $0.question = .init(id: id, text: text, say: say, expires: ends); $0.question?.place = place }
         waitForAnswer(id)

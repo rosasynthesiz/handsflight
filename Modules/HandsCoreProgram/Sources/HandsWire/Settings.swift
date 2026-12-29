@@ -35,7 +35,7 @@ struct Settings: Sendable {
         guard let address = f.string("baseURL") else { return nil }
         return .known(name: f.string("name") ?? address, address: address, model: model, key: f.string("keyName").map { .init(file: "", name: $0) },
                       usdPerTask: f.number("taskLimitUSD") ?? 0.05, usdPerDay: f.number("dailyLimitUSD") ?? 0.50,
-                      info: f.inner("info").flatMap(ModelInfo.init), privateOnly: !f.isOn("mayKeep"))
+                      info: f.inner("info").flatMap(ModelInfo.init), privateOnly: !f.isOn("mayKeep"), live: f.string("live"))
     }
 }
 
@@ -65,6 +65,15 @@ extension SessionSnapshot {
         return Fields.filled(["phase": phase.rawValue, "heard": heard, "caption": say(caption), "question": q, "note": n,
                               "level": level.isFinite ? Double(level) : 0, "steps": steps, "startedAt": startedAt, "usd": usd.isFinite ? usd : 0,
                               "at": point.map(Fields.list), "problem": problem.map(say), "unsure": unsure, "wantsSilence": wantsSilence, "deaf": deaf,
-                              "opening": opening, "silent": silent, "canGoOn": canGoOn])
+                              "opening": opening, "silent": silent, "canGoOn": canGoOn, "watching": watching, "receipt": receipt,
+                              "canRemember": canRemember, "fromMemory": fromMemory])
+    }
+}
+
+extension Job {
+    /// A line of the list. The steps are nobody's business but ours.
+    var fields: [String: Any] {
+        Fields.filled(["id": id.uuidString, "words": words, "app": appName, "made": made.timeIntervalSince1970.rounded(), "lastRun": lastRun?.timeIntervalSince1970.rounded(),
+                       "runs": runs, "off": isOff])
     }
 }
