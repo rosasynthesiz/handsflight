@@ -24,7 +24,7 @@ private func frame() -> ScreenFrame {
 
 @Test func earlyActionsNeverPressOrEnter() {
     let unsafe: [Action] = [.click(.element(1)), .type("x"), .fill(.element(1), "x"), .key("return"),
-                            .openURL("https://a.b"), .drag(from: .element(1), to: .element(2)), .done("")]
+                            .openURL("https://a.b"), .drag(from: .element(1), to: .element(2)), .draw([.zero, .zero]), .trace(.zero, onto: .zero), .done("")]
     for a in unsafe { #expect(!a.isSafeEarly, "\(a.kind)") }
     #expect(Action.openApp("Finder").isSafeEarly)
 }

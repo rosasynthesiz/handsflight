@@ -14,6 +14,15 @@ public protocol ScreenSource: AnyObject, Sendable {
     func frames() -> AsyncStream<ScreenFrame>
     /// Returns once the screen has been quiet for `quietMs`, or at `timeoutMs`. The frame is always captured after `after`.
     func settled(after: Double, quietMs: Int, timeoutMs: Int) async -> ScreenFrame?
+    /// The lines of what is shown in this part of the screen, for drawing it with a pen. The unit is the longer side of the part.
+    /// - Parameter pen: how wide the pen is, as a share of the longer side.
+    func lines(in area: CGRect, pen: CGFloat?) async -> [[CGPoint]]
+    /// How much dark there is in a part of the screen, in square points of black. nil when it cannot be seen.
+    func ink(in area: CGRect) async -> CGFloat?
+    /// The empty page or paper around the middle of a box, up to where something else begins. nil when it is not empty there.
+    func emptyPage(around box: CGRect) async -> CGRect?
+    /// A part of the screen in shades of grey, as sharp as it can be had.
+    func grey(of area: CGRect, longer: Int) async -> Grey?
 }
 
 // MARK: map of controls

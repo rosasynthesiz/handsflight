@@ -41,4 +41,10 @@ public enum FeedEvent: @unchecked Sendable {
 public protocol FrameFeed: AnyObject, Sendable {
     func start(_ sink: @escaping @Sendable (FeedEvent) -> Void) async throws
     func stop() async
+    /// One sharp picture of a part of the screen, without what may not be seen. Nil when the last picture has to do.
+    func closeUp(_ area: CGRect) async -> Picture?
+}
+
+extension FrameFeed {
+    public func closeUp(_ area: CGRect) async -> Picture? { nil }
 }

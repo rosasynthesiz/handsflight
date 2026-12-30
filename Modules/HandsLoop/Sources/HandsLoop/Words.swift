@@ -311,6 +311,8 @@ enum Words {
         switch a {
         case .click(let x, _, _), .hover(let x): return "\(a.kind) \(t(x))"
         case .drag(let f, let to): return "drag \(t(f)) to \(t(to))"
+        case .draw(let points): return a.pull.map { "draw \(t($0.from)) to \(t($0.to)), \(points.count) points" } ?? "draw"
+        case .trace(let photo, let page): return "trace \(t(.point(photo.origin))) onto \(t(.point(page.origin)))"
         case .scroll(let d, let n, _): return "scroll \(d.rawValue) \(n)"
         case .type(let s) where BlenderCode.read(s) != nil: return "code \"\((BlenderCode.read(s)?.code ?? "").replacingOccurrences(of: "\n", with: "\\n").prefix(1500))\""
         case .type(let s): return "type \"\(s.prefix(200))\""
@@ -336,6 +338,7 @@ enum Words {
         case .click: return "Clicking" + name
         case .hover: return "Pointing at" + name
         case .drag: return "Dragging"
+        case .draw, .trace: return "Drawing"
         case .scroll: return "Scrolling"
         case .type: return "Typing"
         case .fill: return "Filling" + name

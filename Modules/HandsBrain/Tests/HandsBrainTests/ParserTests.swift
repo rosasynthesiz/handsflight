@@ -146,3 +146,29 @@ private func one(_ s: String) -> Action? {
     let did = ["hover point 9,9", "key shift+f4", "key shift+return", "code \"x=1\"", "wait 900", "key return", "wait 400", "key shift+f5", "key home", "wait 700", "key home"].map { Turn(.hands, $0) }
     #expect(Prompt.history(BrainRequest(goal: "g", history: did, frame: nil, map: m)) == "Task: g\ndid: code \"x=1\"\ndid: key home")
 }
+
+@Test func penLines() {
+    let line = Action.draw([CGPoint(x: 100, y: 50), CGPoint(x: 900, y: 650), CGPoint(x: 300, y: 250)])
+    for s in ["draw 0 0 400 300 100 100", "draw 0,0 400,300 100,100", "draw (0, 0) (400, 300) (100, 100)", "draw 0 0 > 400 300 > 100 100", "Draw: 0 0 -> 400 300 -> 100 100", "draw [0,0], [400,300], [100,100]"] { #expect(one(s) == line, "\(s)") }
+    for s in ["draw", "draw 0 0", "draw 0 0 400", "draw 0 0 99999 3", "draw a line", "draw 0 0 to the right", "trace 0 0 100 100", "trace 0 0 100 100 > 200 100 0 9", "trace the photo", "trace 0 0 100 100 > 99999 100 100 100"] { #expect(one(s) == nil, "\(s)") }
+    #expect(one("draw " + Array(repeating: "5 5", count: 61).joined(separator: " ")) == nil)
+    let copy = Action.trace(CGRect(x: 100, y: 50, width: 200, height: 400), onto: CGRect(x: 900, y: 650, width: 100, height: 200))
+    #expect(one("trace 0 0 100 200 > 400 300 450 400") == copy && one("trace 0,0,100,200 -> 400,300,450,400") == copy)
+    #expect(one("trace 0 0 100 200 > 400 300 50 100") == copy, "a width and a height that can be no corner")
+    if case .trace(let all, _) = one("trace 0 0 5000 5000 > 400 300 450 400") { #expect(all == picture().bounds) } else { Issue.record("up to the edge of the screen") }
+    #expect(parse("draw 0 0 5 5", coordinates: .controlsOnly) == [.unreadable("draw 0 0 5 5")])
+    #expect(Prompt.system(.pixels).contains("\ndraw X Y X Y") && Prompt.system(.norm1000).contains("\ntrace LEFT TOP RIGHT BOTTOM > ") && !Prompt.system(.controlsOnly).contains("trace"))
+}
+
+@Test func drawingTipsComeWithADrawing() {
+    func r(_ goal: String, _ did: [Turn] = []) -> BrainRequest { BrainRequest(goal: goal, history: did, frame: nil, map: nil) }
+    for s in ["Draw a portrait in Canva", "sketch this photo", "இதை வரைந்து காட்டு", "dibuja un gato", "Zeichne ein Haus", "画一只猫"] {
+        #expect(AppTips.text(for: "com.google.Chrome", r(s))?.contains("use trace") == true, "\(s)")
+        #expect(AppTips.outputTokens(300, for: "com.google.Chrome", r(s)) == 2400)
+    }
+    for s in ["open Canva", "withdraw the offer", "close the drawer"] { #expect(AppTips.text(for: "com.google.Chrome", r(s)) == nil && AppTips.outputTokens(300, for: nil, r(s)) == 300, "\(s)") }
+    #expect(AppTips.text(for: nil, r("make a cat", [Turn(.hands, "draw point 1,1 to point 2,2, 3 points")])) != nil && AppTips.text(for: nil, r("make a cat", [Turn(.user, "no, draw it")])) != nil)
+    #expect(AppTips.text(for: BlenderCode.bundleID, r("draw a cat"))?.contains("PYTHON") == true)
+    let did = ["draw point 900,650 to point 100,50, 7 points", "trace point 900,650 onto point 100,50"].map { Turn(.hands, $0) }
+    #expect(Prompt.history(r("g", did), frame: picture(), coordinates: .pixels) == "Task: g\ndid: draw 400 300 to 0 0, 7 points\ndid: trace 400 300 onto 0 0")
+}

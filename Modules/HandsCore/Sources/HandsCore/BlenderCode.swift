@@ -130,7 +130,7 @@ public enum BlenderCode {
             let isOpen = signs > 1
             switch a {
             case .click(_, let button, let count): return button == .left && (isOpen || count > 1)
-            case .drag, .fill: return true
+            case .drag, .draw, .trace, .fill: return true
             case .type: return isOpen
             case .key(let combo):
                 let parts = combo.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }, key = parts.last ?? "+"

@@ -239,3 +239,22 @@ import Testing
     #expect(say(.mac) == "The screen is not allowed yet. Open Setup from the menu bar. macOS stopped the screen sharing. Turn listening on again.")
     #expect(say(.windows) == "The screen is not allowed yet. Open Setup from the taskbar. Windows stopped the screen sharing. Turn listening on again.")
 }
+
+/// The picture for the model is small. A drawing needs a sharp one, and of nothing else than what is drawn.
+@Test func linesComeFromACloseUp() async throws {
+    let (eyes, feed) = try await running()
+    eyes.detail = 120
+    #expect(await eyes.lines(in: big, pen: nil).isEmpty, "nothing was seen yet")
+    feed.send(.picture(image: picture(1440, 900), time: Mono.now, bounds: screen, dirty: nil))
+    while eyes.latest() == nil { try await Task.sleep(for: .milliseconds(2)) }
+    #expect(await !eyes.lines(in: big, pen: nil).isEmpty && feed.parts == [big], "without a close-up the last picture has to do")
+    #expect(await eyes.lines(in: big.offsetBy(dx: 5000, dy: 0), pen: nil).isEmpty && feed.parts.count == 1)
+    feed.close = picture(600, 400)
+    let lines = await eyes.lines(in: big, pen: nil)
+    #expect(!lines.isEmpty && lines.joined().allSatisfy { $0.x > -0.01 && $0.x < 1.01 && $0.y > -0.01 && $0.y < 0.68 })
+    _ = await eyes.lines(in: screen.offsetBy(dx: 700, dy: 0), pen: nil)
+    #expect(feed.parts.last == CGRect(x: -740, y: 0, width: 740, height: 900), "only what is on this screen")
+    #expect(await eyes.ink(in: big) != nil && feed.parts.last == big)
+    #expect(await eyes.ink(in: big.offsetBy(dx: 5000, dy: 0)) == nil)
+    await eyes.stop()
+}

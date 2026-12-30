@@ -322,3 +322,15 @@ private func inDialog(_ a: App, _ focused: UIElement? = nil, button: String? = n
     #expect(type("Dear Anna, thank you.\nSee you soon", word) == .allow && type("Milk\nBread", notepad) == .allow)
     #expect(key("return", files, el("field", "Name", value: "holiday.jpg")) == .allow)
 }
+
+@Test func aPenLineIsJudgedAsADrag() {
+    let a = CGPoint(x: 1, y: 1), b = CGPoint(x: 9, y: 9), page = CGRect(x: 0, y: 0, width: 10, height: 10)
+    for from in ["com.apple.finder", "com.apple.mail", "com.google.Chrome", nil] {
+        for (name, app) in [("Trash", "com.apple.dock"), ("Send", "com.apple.mail"), ("", "com.google.Chrome")] {
+            var c = GateContext(goal: "draw a cat", appName: "App", bundleID: app, windowTitle: "W", element: UIElement(id: 1, role: name.isEmpty ? "other" : "button", label: name, frame: page))
+            c.draggedFrom = from
+            #expect(gate.review(.draw([a, b, b]), c) == gate.review(.drag(from: .point(a), to: .point(b)), c), "\(from ?? "-") \(name)")
+            #expect(gate.review(.trace(page, onto: page), c) == gate.review(.drag(from: .point(CGPoint(x: 5, y: 5)), to: .point(CGPoint(x: 5, y: 5))), c), "\(from ?? "-") \(name)")
+        }
+    }
+}

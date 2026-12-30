@@ -350,3 +350,52 @@ private final class Watch: @unchecked Sendable {
     #expect(await rig.motor.perform(.click(.point(a)), map: nil, window: 1).outcome == .moved)
     #expect(rig.poster.ways.count == 4 && rig.poster.open == 0)
 }
+
+@Test func aPenLineIsOneStroke() async {
+    let rig = Rig(), points = [CGPoint(x: 10, y: 10), CGPoint(x: 60, y: 40), CGPoint(x: 120, y: 10)]
+    let r = await rig.motor.perform(.draw(points), map: nil), e = rig.poster.events
+    #expect(r.outcome == .ok && r.point == points[2])
+    #expect(e[0] == InputEvent(.move, at: points[0]) && e[1] == InputEvent(.down(.left, click: 1), at: points[0]) && e.last == InputEvent(.up(.left, click: 1), at: points[2]))
+    let way = e.dropFirst(2).dropLast()
+    #expect(way.allSatisfy { $0.kind == .drag(.left) } && points.dropFirst().allSatisfy { q in way.contains { $0.point == q } })
+    #expect(way.count > 12 && rig.poster.nothingHeld && rig.poster.ways == [points] && rig.poster.open == 0)
+    for bad in [[], [points[0]], [points[0], points[0]]] {
+        if case .failed = await rig.motor.perform(.draw(bad), map: nil).outcome {} else { Issue.record("a dot is no line") }
+    }
+    if case .failed = await rig.motor.perform(.trace(CGRect(x: 0, y: 0, width: 9, height: 9), onto: .zero), map: nil).outcome {} else { Issue.record("the loop does that") }
+    #expect(rig.poster.events.count == e.count)
+}
+
+@Test func aStopInAPenLineLiftsThePen() async {
+    let rig = Rig()
+    rig.motor.timing.stepPauseMs = 20
+    let task = Task { await rig.motor.perform(.draw([.zero, CGPoint(x: 600, y: 50), CGPoint(x: 1200, y: 0)]), map: nil) }
+    while !rig.poster.events.contains(where: { $0.kind == .drag(.left) }) { try? await Task.sleep(for: .milliseconds(1)) }
+    rig.motor.halt()
+    #expect(await task.value.outcome == .cancelled)
+    let last = rig.poster.events.last!
+    #expect(last.kind == .up(.left, click: 1) && last.point.x < 1200 && rig.poster.nothingHeld)
+}
+
+/// Found in Canva: the slider said yes, and a moment later it showed its old number again.
+@Test func aSliderThatGoesBackIsMovedWithTheArrows() async {
+    let rig = Rig(), arrows: Set<UInt16> = [123, 124]
+    rig.motor.timing.sliderMs = 1; rig.map.setValueWorks = true
+    var slider = element("slider"); slider.value = "4"
+    let screen = rig.screen(slider)
+    rig.map.live[1] = slider
+    let kept = await rig.motor.perform(.fill(.element(1), "9"), map: screen)
+    #expect(kept.isOK && kept.route == "ax" && rig.poster.events.isEmpty && rig.map.live[1]?.value == "9")
+
+    rig.map.putsBack = true; rig.map.live[1]?.value = "4"
+    rig.poster.onPost = { e in
+        guard case .key(let c, true) = e.kind, arrows.contains(c), let v = rig.map.live[1]?.value.flatMap(Double.init) else { return }
+        rig.map.live[1]?.value = "\(max(1, v + (c == 124 ? 1 : -1)))"
+    }
+    let moved = await rig.motor.perform(.fill(.element(1), "2"), map: screen)
+    #expect(moved.isOK && moved.route == "event" && rig.map.live[1]?.value == "2.0" && rig.poster.events.count == 4 && rig.poster.nothingHeld)
+    // It ends at 1.
+    if case .failed(let why) = await rig.motor.perform(.fill(.element(1), "-5"), map: screen).outcome { #expect(why.contains("stopped at 1")) } else { Issue.record("it never got there") }
+    rig.map.focusWorks = false
+    if case .failed(let why) = await rig.motor.perform(.fill(.element(1), "8"), map: screen).outcome { #expect(why.contains("went back to 1")) } else { Issue.record("nothing was changed") }
+}

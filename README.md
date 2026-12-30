@@ -36,6 +36,7 @@ macOS 26 · Windows 10 (version 2004) or later · MIT License
 | In | Say or type |
 |---|---|
 | Blender | "Build a white lighthouse with a red roof on a green rocky island." |
+| A drawing app, such as Canva | "Draw a portrait of the woman in this photo on the empty page." |
 | A web form | "Book a table: Maya, Friday, 7 pm, 2 guests, window seat. Then send it." |
 | Safari | "Go to apple.com and open the Mac page." |
 | Finder | "Switch this window to list view." |
@@ -106,6 +107,7 @@ HandsFlight is new: this is version 0.1, the first one.
 - **Tested on Windows:** it passes its tests on one Windows 11 computer. Nobody has used it for daily work yet.
 - **Watching live** is new. With the usual model it was tried once with drawn pictures: three numbers came up one after the other and were gone, and the model named all three. The live models of GPT, Gemini and Qwen pass their tests with a test server, and have not been tried with the real services yet. When a live connection does not work, the usual model does the steps.
 - **Remembered tasks** are new too. On Windows, two tasks were done once by a real model in our own test window and then run from memory: both were right, in 0.7 and 0.3 seconds instead of 3.7 and 2.4. On a Mac they have run in tests with a pretend desktop only, and nobody has used them in everyday apps yet.
+- **Drawing** is new as well. On a Mac it was tried with one photo in Canva: a clear likeness, 731 lines in 58 seconds. It traces the lines of the picture and draws in one colour. On Windows it has only passed its tests.
 - **In Blender** it builds something a little different each time. While the film above was made, five of nine builds were right at the end, and for the other four it said itself what was still missing.
 - It makes mistakes, more with small models. Watch it when something matters.
 - It works best in apps whose buttons have names for Accessibility. In others it has to go by the picture.

@@ -141,6 +141,8 @@ public final class PretendModel: @unchecked Sendable {
         case .click(let x, let button, let count): return (button == .right ? "rclick " : count > 1 ? "dclick " : "click ") + t(x)
         case .hover(let x): return "hover " + t(x)
         case .drag(let from, let to): return "drag \(t(from)) > \(t(to))"
+        case .draw(let points): return "draw " + points.map(at).joined(separator: " ")
+        case .trace(let photo, let page): return "trace \(area(photo)) > \(area(page))"
         case .scroll(let d, let amount, let x): return "scroll \(d.rawValue) \(amount)" + (x.map { " " + t($0) } ?? "")
         case .type(let s): return "type " + escaped(s)
         case .fill(let x, let s): return "fill \(t(x)) | " + escaped(s)

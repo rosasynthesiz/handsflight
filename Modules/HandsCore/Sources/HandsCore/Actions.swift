@@ -42,6 +42,10 @@ public enum Action: Equatable, Sendable, Codable {
     case click(Target, button: MouseButton = .left, count: Int = 1)
     case hover(Target)
     case drag(from: Target, to: Target)
+    /// One line with the button held down, a smooth curve through all the points: a pen, a brush or an eraser.
+    case draw([CGPoint])
+    /// The picture in the first place on the screen, drawn with the pen in the second one.
+    case trace(CGRect, onto: CGRect)
     case scroll(ScrollDirection, amount: Int, at: Target?)
     /// Type into whatever has keyboard focus.
     case type(String)
@@ -67,12 +71,25 @@ public enum Action: Equatable, Sendable, Codable {
     /// The words were not meant for us.
     case ignore
 
+    /// Where the button goes down and where it comes up, for what holds it down on the way.
+    public var pull: (from: Target, to: Target)? {
+        switch self {
+        case .drag(let from, let to): return (from, to)
+        case .draw(let points): return points.first.flatMap { a in points.last.map { (.point(a), .point($0)) } }
+        // Every line begins and ends on the page.
+        case .trace(_, let page): let p = Target.point(CGPoint(x: page.midX, y: page.midY)); return (p, p)
+        default: return nil
+        }
+    }
+
     /// Words used in traces and captions. Never contains typed text.
     public var kind: String {
         switch self {
         case .click(_, let b, let n): return b == .right ? "right-click" : (n > 1 ? "double-click" : "click")
         case .hover: return "hover"
         case .drag: return "drag"
+        case .draw: return "draw"
+        case .trace: return "trace"
         case .scroll: return "scroll"
         case .type: return "type"
         case .fill: return "fill"

@@ -149,6 +149,12 @@ public final class SimMotor: Motor, @unchecked Sendable {
             guard await pause(60) else { return done(.cancelled) }
             world.drag(from: a.point, to: b.point)
             return done(.ok, b.point)
+        case .draw(let points):
+            guard points.count > 1, let a = points.first, let b = points.last else { return done(.failed("a line needs two points")) }
+            guard await pause(60) else { return done(.cancelled) }
+            world.drag(from: a, to: b)
+            return done(.ok, b)
+        case .trace: return done(.failed("a picture is traced line by line"))
         case .scroll(let direction, let amount, let at):
             var point: CGPoint?
             if let at {

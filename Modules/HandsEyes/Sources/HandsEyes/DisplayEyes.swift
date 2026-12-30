@@ -77,6 +77,26 @@ public final class DisplayEyes: ScreenSource, @unchecked Sendable {
         stateReaders.send(.stopped)
     }
 
+    /// How many pixels the longer side of a picture gets before its lines are looked for.
+    var detail = 800
+
+    public func lines(in area: CGRect, pen: CGFloat?) async -> [[CGPoint]] {
+        guard let f = latest(), f.bounds.intersects(area) else { return [] }
+        let part = area.intersection(f.bounds), close = await feed.closeUp(part)
+        #if canImport(Vision)
+        guard let picture = close ?? f.image.cropping(to: f.pixels(part).integral) else { return [] }
+        return Portrait.lines(picture, longer: detail, pen: pen ?? LineArt.pen)
+        #else
+        guard let g = close.flatMap({ Grey($0, longer: detail) }) ?? Grey(f.image, part: f.pixels(part), longer: detail) else { return [] }
+        return LineArt(grey: g.values, width: g.width, height: g.height, pen: pen ?? LineArt.pen).lines
+        #endif
+    }
+
+    public func grey(of area: CGRect, longer: Int) async -> Grey? {
+        guard let f = latest(), f.bounds.contains(area) else { return nil }
+        return await feed.closeUp(area).flatMap { Grey($0, longer: longer) } ?? Grey(f.image, part: f.pixels(area), longer: longer)
+    }
+
     public func settled(after: Double, quietMs: Int, timeoutMs: Int) async -> ScreenFrame? {
         let (signals, wake) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         let id = UUID()

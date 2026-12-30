@@ -327,10 +327,10 @@ public final class LiveBrain: Brain, @unchecked Sendable {
         let frame = r.frame.map { Prompt.scaled($0, maxSide: Self.side) }, places = model.coordinates
         let jpeg: Data? = if let frame { await packed(frame) } else { nil }
         let before = await call.waiting, now = await call.clock(Mono.now), load = await call.load
-        let words = [Prompt.history(r, frame: frame, coordinates: places), AppTips.text(for: r.map?.bundleID),
+        let words = [Prompt.history(r, frame: frame, coordinates: places), AppTips.text(for: r.map?.bundleID, r),
                      model.way == .pictures && before > 0 ? "Time now: \(now). The live pictures show how the screen changed since your last answer. The last picture is the screen now." : nil,
                      Prompt.screen(map: r.map, frame: frame, coordinates: places)].compactMap { $0 }.joined(separator: "\n\n")
-        let most = AppTips.outputTokens(config.maxOutputTokens, for: r.map?.bundleID)
+        let most = AppTips.outputTokens(config.maxOutputTokens, for: r.map?.bundleID, r)
         let text = (words.utf8.count + Prompt.system(places, live: model.way).utf8.count) / 4
         let pictures = (jpeg == nil ? 0 : 1400) + load
         let estimate = LiveUsed(input: text + pictures, output: most, pictures: pictures).usd(model.prices ?? .assumed)

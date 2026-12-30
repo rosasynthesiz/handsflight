@@ -1,8 +1,30 @@
 import HandsCore
 
-/// What a small model has to be told about an app before it can work there well. Sent only while that app is in front.
+/// What a small model has to be told about an app or a kind of work before it can do it well. Sent only when it is needed.
 enum AppTips {
-    static func text(for bundleID: String?) -> String? { bundleID == BlenderCode.bundleID ? blender : nil }
+    static func text(for bundleID: String?, _ r: BrainRequest? = nil) -> String? {
+        bundleID == BlenderCode.bundleID ? blender : r.map(draws) == true ? pen : nil
+    }
+
+    /// The person asks for a drawing, or one is under way. In other languages than these the two pen lines of the prompt have to do.
+    private static func draws(_ r: BrainRequest) -> Bool {
+        if r.history.contains(where: { $0.who == .hands && ($0.text.hasPrefix("draw ") || $0.text.hasPrefix("trace ")) }) { return true }
+        let said = ([r.goal] + r.history.filter { $0.who == .user }.map(\.text)).joined(separator: " ").lowercased()
+        return said.contains(#/\b(draws?|drawing|sketch|traced?|tracing|portraits?|doodles?)\b/#) || words.contains(where: said.contains)
+    }
+    private static let words = ["வரை", "ட்ரா", "ட்ரேஸ்", "ஸ்கெட்ச்", "varai", "चित्र", "ड्रॉ", "स्केच", "dibuj", "retrato", "desenh", "zeichne", "zeichnung", "skizz", "dessin", "disegn", "ritratt",
+                                "рису", "портрет", "ارسم", "رسم", "çiz", "gambar", "画", "描", "素描", "スケッチ", "그려", "그림"]
+
+    /// Many single clicks make a poor picture. The app sees the lines of a photo better than a model can say them.
+    private static let pen = """
+    Drawing with a pen, in Canva and in other drawing apps:
+    - First choose the pen. When it is dark already, leave the colour alone. For a fine drawing make the line thin: in Canva the button "Settings" below "Color" opens a panel. Click only that and end your answer. In the next one fill the slider "Weight" with 2.
+    - A person or a thing that a picture on the screen shows: use trace, one line. The first box lies exactly round that picture, without a frame. The second box is the empty page. Never copy it with draw.
+    - A picture that lies on the page itself: put both boxes round it. After that delete the picture under the drawing, if the task put it there.
+    - Without a picture use draw, 20 to 60 lines, 5 to 12 points each: first the large outline, then the parts, then small details. The points lie on the page only. Give a point twice for a sharp corner. End a closed shape where it began.
+    - Write trace alone, and only when you see the empty page in the picture.
+    - When trace or draw has run, look at the page. If the drawing is there, write done. Never trace a second time.
+    """
 
     /// Single keys and clicks in the 3D view go wrong quickly and show nothing in the control list. Code is exact.
     private static let blender = """
@@ -19,6 +41,8 @@ enum AppTips {
     - Refused: from, getattr, setattr, file paths, and names that begin with _.
     """
 
-    /// Code is longer than a few clicks.
-    static func outputTokens(_ normal: Int, for bundleID: String?) -> Int { text(for: bundleID) == nil ? normal : max(normal, 1400) }
+    /// Code and many pen lines are longer than a few clicks.
+    static func outputTokens(_ normal: Int, for bundleID: String?, _ r: BrainRequest? = nil) -> Int {
+        switch text(for: bundleID, r) { case nil: normal; case pen: max(normal, 2400); default: max(normal, 1400) }
+    }
 }

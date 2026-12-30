@@ -122,6 +122,17 @@ actor ScreenKitFeed: FrameFeed {
         bounds = area
     }
 
+    func closeUp(_ area: CGRect) async -> CGImage? {
+        guard let gate, !gate.isHeld, let content = try? await content(), let target = content.displays.first(where: { $0.displayID == display }) else { return nil }
+        let filter = SCContentFilter(display: target, excludingWindows: blocked(in: content)), config = SCStreamConfiguration()
+        let size = outputSize(points: area.size, scale: CGFloat(filter.pointPixelScale), maxSide: 2000)
+        config.sourceRect = area.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
+        (config.width, config.height) = (size.width, size.height)
+        config.showsCursor = false
+        config.colorSpaceName = CGColorSpace.sRGB
+        return try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
+
     private func watch() {
         appsObserver = NSWorkspace.shared.observe(\.runningApplications) { [weak self, windows] _, _ in
             windows.forgetApps()

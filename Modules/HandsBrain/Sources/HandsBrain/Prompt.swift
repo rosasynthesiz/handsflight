@@ -20,6 +20,11 @@ enum Prompt {
         watch change X Y W H click|tell xN
         watch color #RRGGBB X Y W H click|tell xN
         """
+        let pen = coordinates == .controlsOnly ? "" : """
+
+        draw X Y X Y X Y ...   (one line with the pen of a drawing app, a smooth curve through 2 to 60 points)
+        trace LEFT TOP RIGHT BOTTOM > LEFT TOP RIGHT BOTTOM   (draws the picture in the first box with the pen into the second box, the empty page)
+        """
         let (computer, keys) = OS.here == .windows ? ("Windows computer", "key ctrl+s   (also return, esc, tab, down, win)") : ("Mac", "key cmd+s   (also return, esc, tab, down)")
         let watching = switch live {
         case nil: ""
@@ -32,7 +37,7 @@ enum Prompt {
         rclick T
         dclick T
         hover T
-        drag T > T
+        drag T > T\(pen)
         scroll down AMOUNT   (or up, left, right; for example: scroll down 10; add T to scroll inside one control)
         fill T | TEXT   (put TEXT in field T, for example: fill 7 | hello; for a slider the number: fill 9 | 80)
         type TEXT   (only into the already focused field; no T, all of the line is typed)
@@ -129,8 +134,9 @@ enum Prompt {
             return "\(q.x) \(q.y)"
         }
         // Only where a target stands: typed text stays as it is.
-        let s = step.replacing(#/^(click|hover|fill|show|drag) point (-?\d+),(-?\d+)/#) { "\($0.1) " + place($0.2, $0.3) }
-        return s.hasPrefix("drag ") ? s.replacing(#/ to point (-?\d+),(-?\d+)/#) { " to " + place($0.1, $0.2) } : s
+        let s = step.replacing(#/^(click|hover|fill|show|drag|draw|trace) point (-?\d+),(-?\d+)/#) { "\($0.1) " + place($0.2, $0.3) }
+        guard ["drag ", "draw ", "trace "].contains(where: s.hasPrefix) else { return s }
+        return s.replacing(#/ (to|onto) point (-?\d+),(-?\d+)/#) { " \($0.1) " + place($0.2, $0.3) }
     }
 
     private static func inPicture(_ p: CGPoint, _ frame: ScreenFrame, _ coordinates: ProviderConfig.Coordinates) -> (x: Int, y: Int) {

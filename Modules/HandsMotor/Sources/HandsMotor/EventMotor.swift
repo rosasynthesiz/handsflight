@@ -10,6 +10,8 @@ public final class EventMotor: Motor, @unchecked Sendable {
         var chunkPauseMs = 8.0
         var letterPauseMs = 4.0
         var stepPauseMs = 8.0
+        /// How long a page gets to put its own number back into a slider.
+        var sliderMs = 200.0
         var openTimeoutMs = 3000.0
         var pasteTimeoutMs = 1500.0
         /// Used when the field's value cannot be watched.
@@ -20,6 +22,8 @@ public final class EventMotor: Motor, @unchecked Sendable {
     /// Pixels moved per unit of scroll amount.
     static let scrollStep = 100
     static let dragSteps = 12
+    /// Points of the screen between two places of the pen.
+    static let penStep: CGFloat = 7
 
     private struct Report {
         var point: CGPoint?
@@ -138,6 +142,28 @@ public final class EventMotor: Motor, @unchecked Sendable {
             try await pause(timing.stepPauseMs, t)
             // What lies at the end is looked at once more too, and then we want to hear of it.
             try await send([InputEvent(.up(.left, click: 1), at: b)], t)
+
+        case .draw(let points):
+            // A straight line needs fewer places on its way than a bent one.
+            let way = Curve.through(points, step: points.count == 2 ? Self.penStep * 3 : Self.penStep)
+            guard way.count > 1, let a = way.first, let b = way.last else { throw Stop.failed("a line needs two points") }
+            report = Report(point: b, route: "event")
+            try await refuseWhereNobodyMayPress()
+            await poster.makeWay(at: points)
+            defer { poster.closeWay() }
+            try latch.post(InputEvent(.move, at: a), t)
+            try await pause(timing.stepPauseMs * 2, t)
+            try await send([InputEvent(.down(.left, click: 1), at: a)], t)
+            for p in way.dropFirst() {
+                try await pause(timing.stepPauseMs, t)
+                try latch.post(InputEvent(.drag(.left), at: p), t)
+            }
+            // A page takes the pointer once for each picture it draws, and the end of the line has to be among them.
+            try await pause(timing.stepPauseMs * 3, t)
+            try await send([InputEvent(.up(.left, click: 1), at: b)], t)
+
+        // The loop takes it apart into lines.
+        case .trace: throw Stop.failed("a picture is traced line by line")
 
         case .scroll(let direction, let amount, let target):
             let p: CGPoint
@@ -285,6 +311,7 @@ public final class EventMotor: Motor, @unchecked Sendable {
             try latch.check(t)
             if await map.setValue(n, text, in: screen) {
                 report.route = "ax"
+                if element?.role == "slider", let goal = Double(text.trimmingCharacters(in: .whitespaces)), try await slide(n, to: goal, in: screen, t) { report.route = "event" }
                 return
             }
             if element?.role == "slider" { throw Stop.failed("a slider needs a number it can reach") }
@@ -300,6 +327,30 @@ public final class EventMotor: Motor, @unchecked Sendable {
         } else {
             try await enter(text, into: element, watching: id, screen, t)
         }
+    }
+
+    /// Some web pages take the number of a slider and put their own back a moment later. They listen to the arrow keys only.
+    /// - Returns: false when the number stayed, and no key was needed.
+    private func slide(_ id: Int, to goal: Double, in screen: ScreenMap, _ t: Latch.Ticket) async throws -> Bool {
+        func number() async -> Double? { await map.refresh(id, in: screen)?.value.flatMap { Double($0.trimmingCharacters(in: .whitespaces)) } }
+        try await pause(timing.sliderMs, t)
+        guard var at = await number(), abs(at - goal) > max(abs(goal) * 0.01, 0.01) else { return false }
+        guard await map.focus(id, in: screen) else { throw Stop.failed("the slider went back to \(at.formatted())") }
+        var still = 0
+        for _ in 0..<150 {
+            try await press(KeyCombo.parse(goal > at ? "right" : "left", keys)!, t)
+            try await pause(timing.stepPauseMs * 2, t)
+            guard let now = await number(), now != at else {
+                still += 1
+                if still > 4 { break }
+                continue
+            }
+            still = 0
+            // There, or as near as its steps allow.
+            if abs(now - goal) <= abs(now - at) / 2 || (now > goal) != (at > goal) { return true }
+            at = now
+        }
+        throw Stop.failed("the slider stopped at \(at.formatted())")
     }
 
     /// Types or pastes into whatever has focus. `id` is the field to watch for a paste landing.

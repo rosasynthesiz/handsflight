@@ -69,6 +69,10 @@ struct Runner: Sendable {
         var hits: Int?
         /// Number of this answer, the one that acted last, the one that went to another app, and the words it wrote.
         var answer = 0, actedIn = 0, moved = 0, wrote = ""
+        /// How much was done before this answer.
+        var begun = 0
+        /// Where a whole picture was drawn, after how many sentences of the person, and how often the brain wanted it again.
+        var drawn: (page: CGRect, sentences: Int)?, redraws = 0
         /// The last thing done, keys included, how often in a row, and how many times the person asked for something.
         var last = "", row = 0, wanted: Int?
         /// The person asked for something that takes many steps, and how much was done at the last look at the result.
@@ -218,7 +222,7 @@ struct Runner: Sendable {
     private func answer(_ req: BrainRequest, _ map: ScreenMap?, _ m: Marks) async -> Flow {
         let t = Mono.now, effects = work.effects, sentences = work.sentences
         var acted = false
-        m.idle = 0; m.answer += 1; m.console = []
+        m.idle = 0; m.answer += 1; m.console = []; m.begun = effects
         do {
             for try await e in parts.brain.act(req) {
                 if Task.isCancelled { return .end(.cancelled) }
@@ -253,7 +257,7 @@ struct Runner: Sendable {
     }
 
     /// Before the final words the person sees their own words, not our work.
-    private func show(_ p: Phase, _ caption: String? = nil) {
+    func show(_ p: Phase, _ caption: String? = nil) {
         guard permit.isFull else { return }
         board.update(run: id) { $0.phase = p; if let caption { $0.caption = caption } }
     }
@@ -319,10 +323,23 @@ struct Runner: Sendable {
             work.add(.note, "The menu is open now. Nothing else was done yet: choose from what it shows.")
             return .look
         }
+        // A page that opened or moved after the last look lies somewhere else than it thinks, and a whole drawing would go there.
+        if case .trace = a, m.answer > 0, work.effects != m.begun {
+            work.add(.note, "Nothing was traced yet: the screen has changed since you saw it. Look where the picture and the empty page are now, and write trace with their boxes.")
+            return .look
+        }
+        // Lines over lines spoil a drawing that was good. A new empty page at the same place is fine, and so is a new wish.
+        if case .trace(_, let page) = a, let old = m.drawn, old.sentences == work.sentences, old.page.intersects(page), await parts.eyes.emptyPage(around: page) == nil {
+            m.redraws += 1
+            Trace.shared.mark("sketch.again")
+            if m.redraws > 1 { return await finish("The drawing is on the page.", m) }
+            work.add(.note, "The drawing is on this page already, so nothing was drawn over it. When the task has nothing else, write done.")
+            return .look
+        }
         // Another app can come to the front while the model thinks.
         if m.answer > 0, m.moved != m.answer, let map, let front = await parts.map.front(), front.bundleID != map.bundleID {
             switch a {
-            case .type, .fill, .key, .click, .drag:
+            case .type, .fill, .key, .click, .drag, .draw, .trace:
                 work.add(.note, "Another app came to the front, so this was not done. Look again.")
                 return .look
             default: break
@@ -544,7 +561,7 @@ struct Runner: Sendable {
     /// It goes to something on the screen, or to what has the focus there.
     private static func aims(_ a: Action) -> Bool {
         switch a {
-        case .click, .hover, .drag, .fill, .type, .key: true
+        case .click, .hover, .drag, .draw, .trace, .fill, .type, .key: true
         default: false
         }
     }
@@ -676,6 +693,7 @@ struct Runner: Sendable {
         let r = switch a {
         // These need neither the pointer nor the keyboard.
         case .wait, .openApp, .openURL, .focusWindow: await parts.motor.perform(a, map: map)
+        case .trace(let photo, let page): await hands.act { await sketch(photo, onto: page, map, ctx) }
         default: await hands.act { await parts.motor.perform(a, map: map, window: Self.goesTo(a, ctx)) }
         }
         var numbers = ["ms": r.ms.rounded()]
@@ -688,6 +706,7 @@ struct Runner: Sendable {
         switch r.outcome {
         case .ok:
             m.lastEffect = Mono.now
+            if case .trace(_, let page) = a { m.drawn = (page, work.sentences) }
             switch a { case .type, .scroll, .hover, .wait: break; default: m.focusMoved = m.lastEffect }
             m.menu = Self.menu(after: a, ctx.element, m.menu)
             if m.menu == .closed { m.menuOf = nil } else if case .click(_, .right, _) = a { m.menuOf = ctx.element } else if case .key = a { m.menuOf = m.menuOf ?? ctx.focused }
@@ -752,6 +771,7 @@ struct Runner: Sendable {
             switch a {
             case .type, .fill: work.add(.note, "\(what) was cut short, so a part of it may be there. Look first, and write only what is missing.")
             // The button or the key may have been down already.
+            case .draw, .trace: work.add(.note, "\(what) was cut short, so a part of it may be there. Look first.")
             case .key, .click, .drag: work.add(.note, "\(what) was cut short, so it may have happened already. Look first.")
             default: break
             }
@@ -772,7 +792,7 @@ struct Runner: Sendable {
     }
 
     /// The window that the press has to reach. A drag is pressed where it begins.
-    static func goesTo(_ a: Action, _ ctx: GateContext) -> Int? { if case .drag = a { ctx.draggedOut } else { ctx.window } }
+    static func goesTo(_ a: Action, _ ctx: GateContext) -> Int? { a.pull == nil ? ctx.window : ctx.draggedOut }
 
     private func repeated(_ a: Action, _ what: String, _ m: Marks) -> Flow {
         guard Self.countsAsRepeat(a) else { return .next }
@@ -794,7 +814,7 @@ struct Runner: Sendable {
         return Task.isCancelled ? nil : front
     }
     private static func presses(_ a: Action) -> Bool {
-        switch a { case .click, .drag, .type, .fill, .key: true; default: false }
+        switch a { case .click, .drag, .draw, .trace, .type, .fill, .key: true; default: false }
     }
 
     /// Live facts for the gate. Nil when the control is gone, or when we can't tell where keys would go.
@@ -864,7 +884,7 @@ struct Runner: Sendable {
             let isFree = c.copiedIn.isEmpty ? await cfg.harmlessCopy(copies, typed) : false
             c.typed = isFree ? BlenderCode.Typed.letters(typed) : typed
         }
-        if case .drag(let from, _) = a {
+        if let from = a.pull?.from {
             if case .point(let p) = from {
                 let held = await parts.map.element(at: p), place = held?.place
                 c.draggedOut = held?.window ?? inFront
@@ -879,7 +899,7 @@ struct Runner: Sendable {
     static func target(_ a: Action) -> Target? {
         switch a {
         case .click(let t, _, _), .hover(let t), .fill(let t, _), .show(let t, _): return t
-        case .drag(_, let to): return to
+        case .drag, .draw, .trace: return a.pull?.to
         case .scroll(_, _, let t): return t
         default: return nil
         }
@@ -913,7 +933,7 @@ struct Runner: Sendable {
             case "esc", "escape", "return", "enter", "space": return .closed
             default: return now
             }
-        case .openApp, .focusWindow, .openURL, .fill, .drag: return .closed
+        case .openApp, .focusWindow, .openURL, .fill, .drag, .draw, .trace: return .closed
         default: return now
         }
     }

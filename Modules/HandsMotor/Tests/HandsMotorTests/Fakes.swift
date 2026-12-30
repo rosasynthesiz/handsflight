@@ -87,7 +87,13 @@ final class FakeMap: MapSource, @unchecked Sendable {
     func refresh(_ id: Int, in map: ScreenMap) async -> UIElement? { log.add("refresh"); return live[id] }
     func press(_ id: Int, in map: ScreenMap) async -> Bool { log.add("press"); return pressWorks }
     func focus(_ id: Int, in map: ScreenMap) async -> Bool { log.add("focus"); return focusWorks }
-    func setValue(_ id: Int, _ text: String, in map: ScreenMap) async -> Bool { log.add("setValue"); return setValueWorks }
+    func setValue(_ id: Int, _ text: String, in map: ScreenMap) async -> Bool {
+        log.add("setValue")
+        if setValueWorks, live[id]?.role == "slider", !putsBack { live[id]?.value = text }
+        return setValueWorks
+    }
+    /// A page that takes a slider's number and shows its own again.
+    var putsBack = false
     func element(at point: CGPoint) async -> UIElement? { live.values.first { $0.frame.contains(point) } }
 }
 

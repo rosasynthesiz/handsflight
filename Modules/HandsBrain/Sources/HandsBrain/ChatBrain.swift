@@ -154,7 +154,7 @@ public final class ChatBrain: Brain, @unchecked Sendable {
     private func prepare(_ r: BrainRequest, _ seen: [LiveBrain.Seen] = [], system: String, stream: Bool, maxTokens: Int) async throws -> Prepared {
         let frame = config.pictureMaxSide > 0 ? r.frame.map { Prompt.scaled($0, maxSide: config.pictureMaxSide) } : nil
         let history = Prompt.history(r, frame: frame, coordinates: config.coordinates)
-        let screen = [AppTips.text(for: r.map?.bundleID), Prompt.screen(map: r.map, frame: frame, coordinates: config.coordinates)].compactMap { $0 }.joined(separator: "\n\n")
+        let screen = [AppTips.text(for: r.map?.bundleID, r), Prompt.screen(map: r.map, frame: frame, coordinates: config.coordinates)].compactMap { $0 }.joined(separator: "\n\n")
         var content: [[String: Any]] = [["type": "text", "text": history]]
         var imageTokens = 0
         func add(_ jpeg: Data, _ tokens: Int) {
@@ -219,7 +219,7 @@ public final class ChatBrain: Brain, @unchecked Sendable {
 
     private func runAct(_ r: BrainRequest, _ seen: [LiveBrain.Seen], _ out: AsyncThrowingStream<BrainEvent, Error>.Continuation) async throws {
         func ready() async throws -> Prepared {
-            try await prepare(r, seen, system: Prompt.system(config.coordinates, live: config.live?.way == .steps ? .steps : nil), stream: true, maxTokens: AppTips.outputTokens(config.maxOutputTokens, for: r.map?.bundleID))
+            try await prepare(r, seen, system: Prompt.system(config.coordinates, live: config.live?.way == .steps ? .steps : nil), stream: true, maxTokens: AppTips.outputTokens(config.maxOutputTokens, for: r.map?.bundleID, r))
         }
         // `lost` is what a try cost that was given up. It belongs to the price of the answer.
         var p = try await ready(), emitted = false, lost = 0.0

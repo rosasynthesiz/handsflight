@@ -33,6 +33,11 @@ public struct SafetyGate: Gate {
     }
 
     public func review(_ action: Action, _ shown: GateContext) -> GateDecision {
+        // Whatever lies under its first point goes along to its last one, as with a drag.
+        switch action {
+        case .draw, .trace: if let (from, to) = action.pull { return review(.drag(from: from, to: to), shown) }
+        default: break
+        }
         // Where one click opens a file, it is judged as two are.
         if case .click(let target, .left, let count) = action, count < 2, shown.element?.oneClick == true { return review(.click(target, button: .left, count: 2), shown) }
         var context = shown

@@ -117,6 +117,13 @@ public struct LineParser {
             let ends = words.split(separator: ">", omittingEmptySubsequences: false)
             guard ends.count == 2, let a = target(ends[0]), let b = target(ends[1]) else { return nil }
             return .drag(from: a, to: b)
+        case "draw":
+            guard let n = numbers(rest), n.count >= 4, n.count <= 120, n.count % 2 == 0 else { return nil }
+            let points = stride(from: 0, to: n.count, by: 2).compactMap { point(n[$0], n[$0 + 1]) }
+            return points.count * 2 == n.count ? .draw(points) : nil
+        case "trace":
+            guard let n = numbers(rest), n.count == 8, let photo = box(Array(n[..<4])), let page = box(Array(n[4...])) else { return nil }
+            return .trace(photo, onto: page)
         case "scroll":
             guard words.count >= 2, let dir = ScrollDirection(rawValue: words[0]),
                   let n = number(words[1]), (1...100).contains(n) else { return nil }
@@ -218,6 +225,23 @@ public struct LineParser {
         let end = coordinates == .norm1000 ? "1000 1000" : "\(frame.image.width - 1) \(frame.image.height - 1)"
         return "outside of the picture: X Y goes from 0 0 at the top left to \(end) at the bottom right"
             + (coordinates == .norm1000 ? ", whatever its size in pixels" : "")
+    }
+
+    /// Many points in a row are written in many ways: with commas, in brackets, with arrows between them.
+    private func numbers(_ s: String) -> [Int]? {
+        let words = s.replacing(#/->|=>|[→>,;|()\[\]{}<]/#, with: " ").split(whereSeparator: \.isWhitespace).map(String.init), n = words.compactMap(number)
+        return n.count == words.count ? n : nil
+    }
+
+    /// Models know a box by two of its corners. One that gives the width and the height all the same is understood where only that makes a box.
+    private func box(_ n: [Int]) -> CGRect? {
+        guard let frame, coordinates != .controlsOnly else { return nil }
+        let w = coordinates == .pixels ? frame.image.width : 1000, h = coordinates == .pixels ? frame.image.height : 1000
+        guard n[0] < w, n[1] < h, n.allSatisfy({ $0 < 100_000 }) else { return nil }
+        let isCorner = n[2] > n[0] && n[3] > n[1]
+        // A picture that goes on below the edge of the screen can only be seen up to there.
+        let right = min(isCorner ? n[2] : n[0] + n[2], w), low = min(isCorner ? n[3] : n[1] + n[3], h)
+        return rect([n[0], n[1], right - n[0], low - n[1]].map(String.init))
     }
 
     private func rect(_ words: [String]) -> CGRect? {

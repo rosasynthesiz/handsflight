@@ -6,7 +6,7 @@ import HandsCore
 /// meaning. A sentence has none, text to type must be written as the prompt says, and words that stand on the screen are no action.
 extension LineParser {
     private static let others = ["tap": "click", "leftclick": "click", "rightclick": "rclick", "doubleclick": "dclick", "hotkey": "key"]
-    private static let verbs: Set<String> = ["click", "rclick", "dclick", "hover", "drag", "scroll", "fill", "type", "key", "open", "window", "url", "wait",
+    private static let verbs: Set<String> = ["click", "rclick", "dclick", "hover", "drag", "draw", "trace", "scroll", "fill", "type", "key", "open", "window", "url", "wait",
                                              "watch", "say", "ask", "answer", "show", "ignore", "done", "code"]
 
     func loosely(_ line: String) -> [Action]? {
@@ -45,6 +45,7 @@ extension LineParser {
             let ends = rest.split(separator: #/\s*(?:->|=>|→|>|\sto\s)\s*/#)
             guard ends.count == 2, let a = place(String(ends[0])), let b = place(String(ends[1])) else { return nil }
             return ["drag \(a) > \(b)"]
+        case "draw", "trace": return ["\(verb) \(rest)"]
         case "scroll": return ["scroll " + rest.lowercased().replacing(",", with: " ")]
         case "wait":
             guard let t = rest.lowercased().wholeMatch(of: #/(\d{1,5})\s*(ms|milliseconds|s|sec|seconds?)?/#), let n = Int(t.1) else { return nil }
@@ -148,7 +149,7 @@ extension LineParser {
 }
 
 private extension Action {
-    var isPointerOrKey: Bool { switch self { case .click, .hover, .drag, .scroll, .key, .wait: true; default: false } }
+    var isPointerOrKey: Bool { switch self { case .click, .hover, .drag, .draw, .trace, .scroll, .key, .wait: true; default: false } }
     /// It does nothing on the Mac.
     var isForThePerson: Bool { switch self { case .say, .ask, .answer, .show, .done, .ignore: true; default: false } }
 }

@@ -40,6 +40,13 @@ final class FakeEyes: ScreenSource, @unchecked Sendable {
     func latest() -> ScreenFrame? { blind.value ? nil : frame() }
     func frames() -> AsyncStream<ScreenFrame> { out.stream() }
     func settled(after: Double, quietMs: Int, timeoutMs: Int) async -> ScreenFrame? { frame() }
+    /// The lines of whatever is asked for, and where they were looked for.
+    let seen = Box<[[CGPoint]]>([]), asked = Box<[CGRect]>([])
+    func lines(in area: CGRect, pen: CGFloat?) async -> [[CGPoint]] { asked.with { $0.append(area) }; pens.with { $0.append(pen) }; return seen.value }
+    let pens = Box<[CGFloat?]>([]), page = Box<(CGRect) -> CGFloat?>({ _ in nil })
+    func ink(in area: CGRect) async -> CGFloat? { page.value(area) }
+    let empty = Box<CGRect?>(nil)
+    func emptyPage(around box: CGRect) async -> CGRect? { empty.value }
 }
 
 final class FakeMap: MapSource, @unchecked Sendable {

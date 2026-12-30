@@ -8,10 +8,10 @@ extension Runner {
     /// Something else than the task's app at a point that the action goes to. The picture shows all windows, and a click on one of
     /// another app brings that app to the front.
     func stranger(_ a: Action, _ map: ScreenMap?, _ ctx: GateContext, _ m: Marks) async -> Place? {
-        switch a { case .click, .fill, .drag, .scroll: break; default: return nil }
+        switch a { case .click, .fill, .drag, .draw, .trace, .scroll: break; default: return nil }
         var places: [Place?] = []
         if case .point = Self.target(a) { places.append(ctx.element?.place) }
-        if case .drag(.point(let from), _) = a { places.append(await parts.map.element(at: from)?.place) }
+        if case .point(let from)? = a.pull?.from { places.append(await parts.map.element(at: from)?.place) }
         for case let p? in places where !(await belongs(p, map, m)) { return p }
         return nil
     }

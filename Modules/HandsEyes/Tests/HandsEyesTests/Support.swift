@@ -47,6 +47,10 @@ final class FakeFeed: FrameFeed, @unchecked Sendable {
         if let error { throw error }
     }
     func stop() async { lock.withLock { stops += 1 } }
+    /// The sharp picture, and the parts of the screen it was asked for.
+    var close: Picture?
+    private(set) var parts: [CGRect] = []
+    func closeUp(_ area: CGRect) async -> Picture? { lock.withLock { parts.append(area); return close } }
 
     func send(_ e: FeedEvent, stream: Int? = nil) {
         let sink = lock.withLock { stream.map { sinks[$0] } ?? sinks.last }
