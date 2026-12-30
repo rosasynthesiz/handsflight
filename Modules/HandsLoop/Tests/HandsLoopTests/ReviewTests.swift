@@ -455,17 +455,18 @@ private struct WatchReflex: Reflex {
 }
 
 /// Reads what the shared log got. Other tests write to it at the same time, so only a run's own words can be looked for.
+/// "Secret" is none of them: it is also the log's name for why a task with a password cannot be remembered.
 @Test func theLogTellsHowItWentButNotWhatWasSaid() async {
     let from = Trace.shared.all().count
-    let r = await Rig(FakeBrain([.key("cmd+w")], [.key("cmd+w"), .type("zebra-secret"), .done("quagga-secret")], [.type("zebra-secret"), .key("x"), .done("quagga-secret")]))
-    r.ears.say("okapi-secret please")
+    let r = await Rig(FakeBrain([.key("cmd+w")], [.key("cmd+w"), .type("zebra-quokka"), .done("quagga-quokka")], [.type("zebra-quokka"), .key("x"), .done("quagga-quokka")]))
+    r.ears.say("okapi-quokka please")
     #expect(await r.until { r.now.phase == .confirming })
     r.ears.say("no")
-    #expect(await r.until { r.idle && r.now.caption == "quagga-secret" })
+    #expect(await r.until { r.idle && r.now.caption == "quagga-quokka" })
     let marks = Trace.shared.all().dropFirst(from), tags = marks.map { $0.name + " " + $0.tag }
     #expect(tags.contains("gate asked key cmd+w") && tags.contains("gate no") && tags.contains("task done") && tags.contains("request spoken"))
     #expect(tags.contains { $0.hasPrefix("effect type") && $0.hasSuffix("ok") } && tags.contains { $0.hasPrefix("effect key letter") })
     #expect(marks.contains { $0.name == "effect" && $0.numbers["letters"] == 12 })
-    #expect(!Trace.shared.all().contains { ($0.name + $0.tag).contains("secret") })
+    #expect(!Trace.shared.all().contains { m in ["zebra", "quagga", "okapi", "quokka"].contains { (m.name + m.tag).contains($0) } })
     await r.loop.shutdown()
 }

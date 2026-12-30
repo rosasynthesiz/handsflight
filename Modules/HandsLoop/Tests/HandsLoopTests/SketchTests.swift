@@ -14,7 +14,7 @@ private func strokes(_ r: Rig) -> [[CGPoint]] { r.motor.did.value.compactMap { i
 
 /// Lines that the eyes are said to see, in the unit of the photo's longer side.
 private func rig(_ lines: [[CGPoint]], delay: Duration = .zero) async -> Rig {
-    let r = await Rig(FakeBrain([trace], [.done("ok")]), motorDelay: delay, deaf: true) { $0.restSeconds = 0.2 }
+    let r = await Rig(FakeBrain([trace], [.done("ok")]), motorDelay: delay, deaf: true) { $0.restSeconds = 0.2; $0.takeoverGrace = 0 }
     r.map.elements.value = []
     r.eyes.seen.value = lines
     return r
@@ -63,11 +63,11 @@ private let rows = (0..<12).map { i in [CGPoint(x: 0.05, y: 0.05 + 0.07 * CGFloa
 }
 
 /// The page may be somewhere else after that. The model looks first and never hears that the drawing is whole.
+/// The hand comes with the fourth line itself, however fast the computer is. Right after a request it would not count, so `rig` has no grace.
 @Test func aHandOnTheMouseEndsTheDrawing() async {
     let r = await rig((0..<200).map { _ in rows[3] }, delay: .milliseconds(5))
+    r.motor.after.value = { [person = r.person, did = r.motor.did] _ in if did.value.count == 4 { person.out.send(.touched(.move(200))) } }
     r.loop.submit("draw this photo")
-    #expect(await r.until { strokes(r).count > 3 })
-    r.person.out.send(.touched(.move(200)))
     #expect(await r.until(6000) { r.brain.requests.value.count > 1 }, "\(r.now)")
     let told = r.brain.requests.value.last?.history.map(\.text).joined(separator: "\n") ?? ""
     #expect(strokes(r).count < 100 && told.contains("a part of it may be there") && !told.contains("The drawing is there"), "\(told)")
